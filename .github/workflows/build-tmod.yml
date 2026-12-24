@@ -55,13 +55,18 @@ jobs:
       - name: Build .tmod
         run: |
           MOD="${{ github.event.inputs.mod_name }}"
-          mkdir -p save_dir
-          printf '<Project><PropertyGroup><tMLPath>/tmp/tml-release</tMLPath></PropertyGroup><Import Project="/tmp/tml-release/tModLoader.targets"/></Project>' > mods/tModLoader.targets
-          (cd /tmp/tml-release && dotnet tModLoader.dll -build "${GITHUB_WORKSPACE}/mods/${MOD}" -tmlsavedirectory "${GITHUB_WORKSPACE}/save_dir")
+          rm -rf /tmp/build_src /tmp/save_dir
+          mkdir -p /tmp/build_src/ModSources /tmp/save_dir
+          cp -r "mods/${MOD}" "/tmp/build_src/ModSources/${MOD}"
+          sed -i '/^[[:space:]]*weakReferences[[:space:]]*=/Id' "/tmp/build_src/ModSources/${MOD}/build.txt"
+          echo "--- Effective build.txt ---"
+          cat "/tmp/build_src/ModSources/${MOD}/build.txt"
+          printf '<Project><PropertyGroup><tMLPath>/tmp/tml-release</tMLPath></PropertyGroup><Import Project="/tmp/tml-release/tModLoader.targets"/></Project>\n' > /tmp/build_src/ModSources/tModLoader.targets
+          (cd /tmp/tml-release && dotnet tModLoader.dll -build "/tmp/build_src/ModSources/${MOD}" -tmlsavedirectory "/tmp/save_dir")
       - name: Verify .tmod Header, SHA-1 & Managed DLL
         run: |
           MOD="${{ github.event.inputs.mod_name }}"
-          TMOD="save_dir/Mods/${MOD}.tmod"
+          TMOD="/tmp/save_dir/Mods/${MOD}.tmod"
           test -f "$TMOD"
           python3 - "$TMOD" "$MOD" << 'PYEOF'
           import sys, hashlib, struct
@@ -88,7 +93,7 @@ jobs:
           MOD="${{ github.event.inputs.mod_name }}"
           CLEAN="${{ steps.ver.outputs.clean }}"
           mkdir -p builds
-          cp "save_dir/Mods/${MOD}.tmod" "builds/${MOD}-${CLEAN}.tmod"
+          cp "/tmp/save_dir/Mods/${MOD}.tmod" "builds/${MOD}-${CLEAN}.tmod"
           git config user.name "tML Forge Bot"
           git config user.email "actions@users.noreply.github.com"
           git add "builds/${MOD}-${CLEAN}.tmod"
@@ -100,4 +105,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: tmod-${{ github.event.inputs.mod_name }}-${{ steps.ver.outputs.tag }}
-          path: save_dir/Mods/*.tmod
+          path: builds/${{ github.event.inputs.mod_name }}-${{ steps.ver.outputs.clean }}.tmod
