@@ -57,7 +57,7 @@ jobs:
           MOD="${{ github.event.inputs.mod_name }}"
           mkdir -p save_dir
           printf '<Project><PropertyGroup><tMLPath>/tmp/tml-release</tMLPath></PropertyGroup><Import Project="/tmp/tml-release/tModLoader.targets"/></Project>' > mods/tModLoader.targets
-          dotnet /tmp/tml-release/tModLoader.dll -build "${{ github.workspace }}/mods/${MOD}" -tmlsavedirectory "${{ github.workspace }}/save_dir"
+          (cd /tmp/tml-release && dotnet tModLoader.dll -build "${GITHUB_WORKSPACE}/mods/${MOD}" -tmlsavedirectory "${GITHUB_WORKSPACE}/save_dir")
       - name: Verify .tmod Header, SHA-1 & Managed DLL
         run: |
           MOD="${{ github.event.inputs.mod_name }}"
