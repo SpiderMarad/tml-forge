@@ -10,13 +10,21 @@ on:
         description: "Optional version override (e.g. v2025.12.3.0)"
         required: false
         default: ""
+      build_id:
+        description: "Optional build correlation ID"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        tml_version: ["v2026.10.3.1"]
+        tml_version: ["v2025.12.3.0"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -24,20 +32,72 @@ jobs:
           dotnet-version: |
             8.0.x
             10.0.x
-      - name: Download tModLoader Release
+      - name: Resolve Version Tag
+        id: ver
         run: |
           TAG="${{ github.event.inputs.tml_version || matrix.tml_version }}"
           [[ "$TAG" != v* ]] && TAG="v$TAG"
-          mkdir -p tml_release
-          curl -fL "https://github.com/tModLoader/tModLoader/releases/download/${TAG}/tModLoader.zip" -o tml.zip
-          unzip -q tml.zip -d tml_release
+          CLEAN="${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "clean=$CLEAN" >> "$GITHUB_OUTPUT"
+      - name: Cache tModLoader Release
+        id: tml-cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/tml-release
+          key: tml-release-${{ steps.ver.outputs.tag }}
+      - name: Download tModLoader Release
+        if: steps.tml-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /tmp/tml-release
+          curl -fL "https://github.com/tModLoader/tModLoader/releases/download/${{ steps.ver.outputs.tag }}/tModLoader.zip" -o /tmp/tml.zip
+          unzip -q /tmp/tml.zip -d /tmp/tml-release
       - name: Build .tmod
         run: |
           MOD="${{ github.event.inputs.mod_name }}"
           mkdir -p save_dir
-          printf '<Project><PropertyGroup><tMLPath>%s/tml_release</tMLPath></PropertyGroup><Import Project="%s/tml_release/tModLoader.targets"/></Project>' "${{ github.workspace }}" "${{ github.workspace }}" > mods/tModLoader.targets
-          dotnet tml_release/tModLoader.dll -build "${{ github.workspace }}/mods/${MOD}" -tmlsavedirectory "${{ github.workspace }}/save_dir"
+          printf '<Project><PropertyGroup><tMLPath>/tmp/tml-release</tMLPath></PropertyGroup><Import Project="/tmp/tml-release/tModLoader.targets"/></Project>' > mods/tModLoader.targets
+          dotnet /tmp/tml-release/tModLoader.dll -build "${{ github.workspace }}/mods/${MOD}" -tmlsavedirectory "${{ github.workspace }}/save_dir"
+      - name: Verify .tmod Header, SHA-1 & Managed DLL
+        run: |
+          MOD="${{ github.event.inputs.mod_name }}"
+          TMOD="save_dir/Mods/${MOD}.tmod"
+          test -f "$TMOD"
+          python3 - "$TMOD" "$MOD" << 'PYEOF'
+          import sys, hashlib, struct
+          path, mod = sys.argv[1], sys.argv[2]
+          data = open(path, 'rb').read()
+          assert data[:4] == b'TMOD', 'Missing TMOD magic'
+          pos = 4
+          def r7(b, p):
+              r = s = 0
+              while True:
+                  c = b[p]; p += 1; r |= (c & 0x7f) << s
+                  if not (c & 0x80): return r, p
+                  s += 7
+          l, pos = r7(data, pos); pos += l
+          exp_sha = data[pos:pos+20]; pos += 20 + 256
+          plen = struct.unpack_from('<I', data, pos)[0]; pos += 4
+          payload = data[pos:pos+plen]
+          assert hashlib.sha1(payload).digest() == exp_sha, 'SHA-1 mismatch'
+          assert (mod + '.dll').encode('utf-8') in payload, f'Missing {mod}.dll in archive'
+          print(f'Verified {path}: {len(data)} bytes, SHA-1={exp_sha.hex()[:12]}...')
+          PYEOF
+      - name: Commit Verified .tmod to builds/ (CORS-Safe Browser Download)
+        run: |
+          MOD="${{ github.event.inputs.mod_name }}"
+          CLEAN="${{ steps.ver.outputs.clean }}"
+          mkdir -p builds
+          cp "save_dir/Mods/${MOD}.tmod" "builds/${MOD}-${CLEAN}.tmod"
+          git config user.name "tML Forge Bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add "builds/${MOD}-${CLEAN}.tmod"
+          if ! git diff --cached --quiet; then
+            git commit -m "Build ${MOD}-${CLEAN}.tmod [skip ci]"
+            git pull --rebase origin "${{ github.ref_name }}" || true
+            git push origin HEAD:"${{ github.ref_name }}"
+          fi
       - uses: actions/upload-artifact@v4
         with:
-          name: tmod-${{ github.event.inputs.mod_name }}-${{ matrix.tml_version }}
+          name: tmod-${{ github.event.inputs.mod_name }}-${{ steps.ver.outputs.tag }}
           path: save_dir/Mods/*.tmod
