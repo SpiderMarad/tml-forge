@@ -1,0 +1,43 @@
+name: Build tModLoader Mod (.tmod)
+on:
+  workflow_dispatch:
+    inputs:
+      mod_name:
+        description: "Mod folder inside mods/"
+        required: true
+        default: "TerraVoxelTouchFix"
+      tml_version:
+        description: "Optional version override (e.g. v2025.12.3.0)"
+        required: false
+        default: ""
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        tml_version: ["v2026.10.3.1"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Download tModLoader Release
+        run: |
+          TAG="${{ github.event.inputs.tml_version || matrix.tml_version }}"
+          [[ "$TAG" != v* ]] && TAG="v$TAG"
+          mkdir -p tml_release
+          curl -fL "https://github.com/tModLoader/tModLoader/releases/download/${TAG}/tModLoader.zip" -o tml.zip
+          unzip -q tml.zip -d tml_release
+      - name: Build .tmod
+        run: |
+          MOD="${{ github.event.inputs.mod_name }}"
+          mkdir -p save_dir
+          printf '<Project><PropertyGroup><tMLPath>%s/tml_release</tMLPath></PropertyGroup><Import Project="%s/tml_release/tModLoader.targets"/></Project>' "${{ github.workspace }}" "${{ github.workspace }}" > mods/tModLoader.targets
+          dotnet tml_release/tModLoader.dll -build "${{ github.workspace }}/mods/${MOD}" -tmlsavedirectory "${{ github.workspace }}/save_dir"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tmod-${{ github.event.inputs.mod_name }}-${{ matrix.tml_version }}
+          path: save_dir/Mods/*.tmod
