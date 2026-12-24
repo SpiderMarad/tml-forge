@@ -1,5 +1,6 @@
 displayName = TerraVoxel Touch Camera Fix
 author = TouchFix
 version = 0.1.0
+weakReferences = TerraVoxel
 sortAfter = TerraVoxel
 side = Client
