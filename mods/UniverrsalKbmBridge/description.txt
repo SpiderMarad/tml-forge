@@ -1,2 +1,0 @@
-Universal KB/M Bridge (v0.1.0 - Input Telemetry Milestone)
-Captures raw Mouse, Keyboard, GamePad, TouchPanel, PlayerInput.Triggers, and Mouse.SetPosition lock events into a read-only snapshot and renders a toggleable Live Input HUD overlay.
