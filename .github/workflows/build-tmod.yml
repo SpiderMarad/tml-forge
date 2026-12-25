@@ -10,6 +10,10 @@ on:
         description: "Optional version override (e.g. v2025.12.3.0)"
         required: false
         default: ""
+      author:
+        description: "Optional creator name override (leave blank to use build.txt)"
+        required: false
+        default: ""
       build_id:
         description: "Optional build correlation ID"
         required: false
@@ -53,45 +57,101 @@ jobs:
           curl -fL "https://github.com/tModLoader/tModLoader/releases/download/${{ steps.ver.outputs.tag }}/tModLoader.zip" -o /tmp/tml.zip
           unzip -q /tmp/tml.zip -d /tmp/tml-release
       - name: Build .tmod
+        env:
+          MOD: ${{ github.event.inputs.mod_name }}
+          AUTHOR_OVERRIDE: ${{ github.event.inputs.author }}
+          RUN_NUM: ${{ github.run_number }}
         run: |
-          MOD="${{ github.event.inputs.mod_name }}"
           rm -rf /tmp/build_src /tmp/save_dir
           mkdir -p /tmp/build_src/ModSources /tmp/save_dir
           cp -r "mods/${MOD}" "/tmp/build_src/ModSources/${MOD}"
-          sed -i '/^[[:space:]]*weakReferences[[:space:]]*=/Id' "/tmp/build_src/ModSources/${MOD}/build.txt"
+
+          python3 - "/tmp/build_src/ModSources/${MOD}/build.txt" "$RUN_NUM" "$AUTHOR_OVERRIDE" << 'PYEOF'
+          import re, sys
+
+          path, run_num, author_override = sys.argv[1], sys.argv[2], sys.argv[3].strip()
+          lines = open(path, 'r', encoding='utf-8-sig').read().splitlines()
+
+          out = []
+          found_ver = False
+          found_author = False
+
+          for line in lines:
+              # Strip weakReferences so missing dependency .tmod files never trigger TML002
+              if re.match(r'^\s*weakReferences\s*=', line, re.I):
+                  continue
+
+              m_ver = re.match(r'^\s*version\s*=\s*(.+)$', line, re.I)
+              if m_ver:
+                  parts = [p for p in m_ver.group(1).strip().split('.') if p.isdigit()]
+                  maj = parts[0] if len(parts) >= 1 else '0'
+                  minr = parts[1] if len(parts) >= 2 else '1'
+                  out.append(f'version = {maj}.{minr}.{run_num}')
+                  found_ver = True
+                  continue
+
+              m_auth = re.match(r'^\s*author\s*=\s*(.+)$', line, re.I)
+              if m_auth:
+                  found_author = True
+                  out.append(f'author = {author_override}' if author_override else line)
+                  continue
+
+              out.append(line)
+
+          if not found_ver:
+              out.append(f'version = 0.1.{run_num}')
+          if author_override and not found_author:
+              out.append(f'author = {author_override}')
+
+          open(path, 'w', encoding='utf-8', newline='\n').write('\n'.join(out) + '\n')
+          PYEOF
+
           echo "--- Effective build.txt ---"
           cat "/tmp/build_src/ModSources/${MOD}/build.txt"
+
           printf '<Project><PropertyGroup><tMLPath>/tmp/tml-release</tMLPath></PropertyGroup><Import Project="/tmp/tml-release/tModLoader.targets"/></Project>\n' > /tmp/build_src/ModSources/tModLoader.targets
           (cd /tmp/tml-release && dotnet tModLoader.dll -build "/tmp/build_src/ModSources/${MOD}" -tmlsavedirectory "/tmp/save_dir")
       - name: Verify .tmod Header, SHA-1 & Managed DLL
+        env:
+          MOD: ${{ github.event.inputs.mod_name }}
         run: |
-          MOD="${{ github.event.inputs.mod_name }}"
           TMOD="/tmp/save_dir/Mods/${MOD}.tmod"
           test -f "$TMOD"
           python3 - "$TMOD" "$MOD" << 'PYEOF'
           import sys, hashlib, struct
+
           path, mod = sys.argv[1], sys.argv[2]
           data = open(path, 'rb').read()
           assert data[:4] == b'TMOD', 'Missing TMOD magic'
-          pos = 4
+
           def r7(b, p):
               r = s = 0
               while True:
                   c = b[p]; p += 1; r |= (c & 0x7f) << s
                   if not (c & 0x80): return r, p
                   s += 7
-          l, pos = r7(data, pos); pos += l
+
+          def rstr(b, p):
+              l, p = r7(b, p)
+              return b[p:p+l].decode('utf-8'), p + l
+
+          pos = 4
+          tml_ver, pos = rstr(data, pos)
           exp_sha = data[pos:pos+20]; pos += 20 + 256
           plen = struct.unpack_from('<I', data, pos)[0]; pos += 4
           payload = data[pos:pos+plen]
           assert hashlib.sha1(payload).digest() == exp_sha, 'SHA-1 mismatch'
           assert (mod + '.dll').encode('utf-8') in payload, f'Missing {mod}.dll in archive'
-          print(f'Verified {path}: {len(data)} bytes, SHA-1={exp_sha.hex()[:12]}...')
+
+          mname, p = rstr(payload, 0)
+          mver, p = rstr(payload, p)
+          print(f'Verified {mname} v{mver} (tML {tml_ver}): {len(data)} bytes, SHA-1={exp_sha.hex()[:12]}...')
           PYEOF
       - name: Commit Verified .tmod to builds/ (CORS-Safe Browser Download)
+        env:
+          MOD: ${{ github.event.inputs.mod_name }}
+          CLEAN: ${{ steps.ver.outputs.clean }}
         run: |
-          MOD="${{ github.event.inputs.mod_name }}"
-          CLEAN="${{ steps.ver.outputs.clean }}"
           mkdir -p builds
           cp "/tmp/save_dir/Mods/${MOD}.tmod" "builds/${MOD}-${CLEAN}.tmod"
           git config user.name "tML Forge Bot"
