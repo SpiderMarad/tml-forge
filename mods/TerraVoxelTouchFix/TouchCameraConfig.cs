@@ -13,8 +13,16 @@ namespace TerraVoxelTouchFix
         [DefaultValue(true)]
         public bool BlockScreenTouchAttack;
 
+        [DefaultValue(false)]
+        public bool OnlyBlockAttackWhileDragging;
+
+        [Range(50, 600)]
+        [Increment(20)]
+        [DefaultValue(220)]
+        public int DragAttackSuppressMs;
+
         [DefaultValue(true)]
-        public bool BridgeJumpToSpaceKey;
+        public bool BridgeJumpButton;
 
         [Range(0.05f, 2.0f)]
         [Increment(0.05f)]
