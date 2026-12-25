@@ -1,7 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <Import Project="..\tModLoader.targets" />
-  <PropertyGroup>
-    <AssemblyName>TerraVoxelTouchFix</AssemblyName>
-    <LangVersion>latest</LangVersion>
-  </PropertyGroup>
-</Project>
