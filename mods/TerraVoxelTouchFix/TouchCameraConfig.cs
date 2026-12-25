@@ -10,49 +10,23 @@ namespace TerraVoxelTouchFix
         [DefaultValue(true)]
         public bool EnableTouchCameraFix;
 
-        [DefaultValue(true)]
-        public bool BlockScreenTouchAttack;
-
-        [DefaultValue(true)]
-        public bool BridgeJumpToSpaceKey;
-
-        [Range(0.05f, 2.0f)]
-        [Increment(0.05f)]
-        [DefaultValue(0.35f)]
+        [Range(0.02f, 1.5f)]
+        [Increment(0.02f)]
+        [DefaultValue(0.18f)]
         public float TouchSensitivity;
 
-        [Range(0.2f, 1.5f)]
-        [Increment(0.05f)]
-        [DefaultValue(0.65f)]
-        public float VerticalSensitivityMultiplier;
-
-        [Range(15, 250)]
+        [Range(25, 400)]
         [Increment(5)]
-        [DefaultValue(60)]
+        [DefaultValue(90)]
         public int IgnoreJumpThresholdPixels;
 
-        [Range(4, 60)]
+        [Range(5, 100)]
         [Increment(1)]
-        [DefaultValue(14)]
+        [DefaultValue(24)]
         public int MaxTurnPixelsPerFrame;
 
-        [Range(40, 400)]
-        [Increment(10)]
-        [DefaultValue(110)]
-        public int TouchResetIdleMs;
-
-        [Range(0.0f, 0.6f)]
-        [Increment(0.05f)]
-        [DefaultValue(0.42f)]
-        public float LeftDeadZoneRatio;
-
-        [DefaultValue(true)]
-        public bool EnableRightStickLook;
-
-        [Range(1.0f, 30.0f)]
-        [Increment(0.5f)]
-        [DefaultValue(9.0f)]
-        public float RightStickSensitivity;
+        [DefaultValue(false)]
+        public bool ForceRelativeMode;
 
         [DefaultValue(false)]
         public bool InvertY;
