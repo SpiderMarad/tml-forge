@@ -5,7 +5,7 @@ on:
       mod_name:
         description: "Mod folder inside mods/"
         required: true
-        default: "TerraVoxelTouchFix"
+        default: "UniversalKbmBridge"
       tml_version:
         description: "Optional version override (e.g. v2025.12.3.0)"
         required: false
