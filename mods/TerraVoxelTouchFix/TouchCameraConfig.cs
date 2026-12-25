@@ -10,23 +10,43 @@ namespace TerraVoxelTouchFix
         [DefaultValue(true)]
         public bool EnableTouchCameraFix;
 
-        [Range(0.02f, 1.5f)]
-        [Increment(0.02f)]
-        [DefaultValue(0.18f)]
+        [Range(0.05f, 2.0f)]
+        [Increment(0.05f)]
+        [DefaultValue(0.35f)]
         public float TouchSensitivity;
 
-        [Range(25, 400)]
+        [Range(0.2f, 1.5f)]
+        [Increment(0.05f)]
+        [DefaultValue(0.65f)]
+        public float VerticalSensitivityMultiplier;
+
+        [Range(15, 250)]
         [Increment(5)]
-        [DefaultValue(90)]
+        [DefaultValue(60)]
         public int IgnoreJumpThresholdPixels;
 
-        [Range(5, 100)]
+        [Range(4, 60)]
         [Increment(1)]
-        [DefaultValue(24)]
+        [DefaultValue(14)]
         public int MaxTurnPixelsPerFrame;
 
-        [DefaultValue(false)]
-        public bool ForceRelativeMode;
+        [Range(40, 400)]
+        [Increment(10)]
+        [DefaultValue(110)]
+        public int TouchResetIdleMs;
+
+        [Range(0.0f, 0.6f)]
+        [Increment(0.05f)]
+        [DefaultValue(0.42f)]
+        public float LeftDeadZoneRatio;
+
+        [DefaultValue(true)]
+        public bool EnableRightStickLook;
+
+        [Range(1.0f, 30.0f)]
+        [Increment(0.5f)]
+        [DefaultValue(9.0f)]
+        public float RightStickSensitivity;
 
         [DefaultValue(false)]
         public bool InvertY;
