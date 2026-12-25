@@ -10,6 +10,12 @@ namespace TerraVoxelTouchFix
         [DefaultValue(true)]
         public bool EnableTouchCameraFix;
 
+        [DefaultValue(true)]
+        public bool BlockScreenTouchAttack;
+
+        [DefaultValue(true)]
+        public bool BridgeJumpToSpaceKey;
+
         [Range(0.05f, 2.0f)]
         [Increment(0.05f)]
         [DefaultValue(0.35f)]
