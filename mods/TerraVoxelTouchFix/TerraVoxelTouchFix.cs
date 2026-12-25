@@ -33,12 +33,12 @@ namespace TerraVoxelTouchFix
 
         private static FieldInfo _cursorLockedField;
         private static FieldInfo _waitForReleaseField;
-        private static bool _readMouseHooked;
+        private static bool _hooksRegistered;
 
         internal static bool IsLocked3D;
-        internal static bool TouchUseHeld;
-        internal static bool TouchInteractHeld;
-        internal static int JumpLatchFrames;
+        internal static bool RealUseHeld;
+        internal static bool RealInteractHeld;
+        internal static bool RealJumpHeld;
 
         private static bool _hasPrev;
         private static int _prevX;
@@ -47,59 +47,23 @@ namespace TerraVoxelTouchFix
         private static bool _prevRawRight;
         private static bool _prevUsingGamepad;
         private static int _graceFrames;
-        private static int _screenTouchCooldown;
+        private static bool _suppressAttackUntilRelease;
+        private static long _lastCursorMoveTimestamp;
         private static long _lastMoveTimestamp;
         private static long _lastFrameTimestamp;
 
-        public override void Load()
-        {
-            // NOTE: Intentionally do NOT hook Mouse.GetState() globally so tML Pocket Launcher's
-            // Mobile HUD / Touch mode detection stays untouched.
-            try
-            {
-                MethodInfo kbGetState0 = typeof(Keyboard).GetMethod(
-                    nameof(Keyboard.GetState),
-                    BindingFlags.Public | BindingFlags.Static,
-                    null,
-                    Type.EmptyTypes,
-                    null);
-
-                if (kbGetState0 != null)
-                    MonoModHooks.Add(kbGetState0, new Func<Func<KeyboardState>, KeyboardState>(Hook_KeyboardGetState0));
-            }
-            catch (Exception ex)
-            {
-                Logger.Warn($"TerraVoxelTouchFix v0.5.0: Failed to hook Keyboard.GetState(): {ex}");
-            }
-
-            try
-            {
-                MethodInfo kbGetState1 = typeof(Keyboard).GetMethod(
-                    nameof(Keyboard.GetState),
-                    BindingFlags.Public | BindingFlags.Static,
-                    null,
-                    new[] { typeof(PlayerIndex) },
-                    null);
-
-                if (kbGetState1 != null)
-                    MonoModHooks.Add(kbGetState1, new Func<Func<PlayerIndex, KeyboardState>, PlayerIndex, KeyboardState>(Hook_KeyboardGetState1));
-            }
-            catch (Exception ex)
-            {
-                Logger.Warn($"TerraVoxelTouchFix v0.5.0: Failed to hook Keyboard.GetState(PlayerIndex): {ex}");
-            }
-        }
-
         public override void PostSetupContent()
         {
-            if (_readMouseHooked)
+            if (_hooksRegistered)
                 return;
 
             if (!ModLoader.TryGetMod("TerraVoxel", out Mod terraVoxel) || terraVoxel?.Code == null)
             {
-                Logger.Info("TerraVoxelTouchFix: TerraVoxel not loaded; skipping ReadMouse hook.");
+                Logger.Info("TerraVoxelTouchFix: TerraVoxel not loaded; skipping hooks.");
                 return;
             }
+
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
 
             try
             {
@@ -110,7 +74,6 @@ namespace TerraVoxelTouchFix
                     return;
                 }
 
-                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
                 MethodInfo readMouseMethod = voxelGameType.GetMethod("ReadMouse", flags);
                 _cursorLockedField = voxelGameType.GetField("_cursorLocked", flags);
                 _waitForReleaseField = voxelGameType.GetField("_waitForRelease", flags);
@@ -122,18 +85,34 @@ namespace TerraVoxelTouchFix
                 }
 
                 MonoModHooks.Add(readMouseMethod, new HookReadMouseDelegate(Hook_ReadMouse));
-                _readMouseHooked = true;
-                Logger.Info("TerraVoxelTouchFix v0.5.0: Hooked TerraVoxel.Core.VoxelGame.ReadMouse + Jump bridge.");
+                _hooksRegistered = true;
+                Logger.Info("TerraVoxelTouchFix v0.6.0: Hooked TerraVoxel.Core.VoxelGame.ReadMouse.");
             }
             catch (Exception ex)
             {
                 Logger.Error($"TerraVoxelTouchFix: Failed to hook VoxelGame.ReadMouse: {ex}");
             }
+
+            // Capture Player.controlJump right before TerraVoxel.Core.VoxelPlayer.SetControls clears it
+            try
+            {
+                Type voxelPlayerType = terraVoxel.Code.GetType("TerraVoxel.Core.VoxelPlayer");
+                MethodInfo setControlsMethod = voxelPlayerType?.GetMethod("SetControls", flags, null, Type.EmptyTypes, null);
+                if (setControlsMethod != null)
+                {
+                    MonoModHooks.Add(setControlsMethod, new Action<Action<ModPlayer>, ModPlayer>(Hook_VoxelPlayerSetControls));
+                    Logger.Info("TerraVoxelTouchFix v0.6.0: Hooked TerraVoxel.Core.VoxelPlayer.SetControls for clean Jump capture.");
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn($"TerraVoxelTouchFix: Optional VoxelPlayer.SetControls hook skipped: {ex}");
+            }
         }
 
         public override void Unload()
         {
-            _readMouseHooked = false;
+            _hooksRegistered = false;
             _cursorLockedField = null;
             _waitForReleaseField = null;
             ResetAll();
@@ -142,9 +121,9 @@ namespace TerraVoxelTouchFix
         internal static void ResetAll()
         {
             IsLocked3D = false;
-            TouchUseHeld = false;
-            TouchInteractHeld = false;
-            JumpLatchFrames = 0;
+            RealUseHeld = false;
+            RealInteractHeld = false;
+            RealJumpHeld = false;
             ResetTracking();
         }
 
@@ -154,7 +133,8 @@ namespace TerraVoxelTouchFix
             _prevRawLeft = false;
             _prevRawRight = false;
             _graceFrames = 0;
-            _screenTouchCooldown = 0;
+            _suppressAttackUntilRelease = false;
+            _lastCursorMoveTimestamp = 0;
             _lastMoveTimestamp = 0;
             _lastFrameTimestamp = 0;
         }
@@ -167,38 +147,6 @@ namespace TerraVoxelTouchFix
                 || Main.InGameUI?.IsVisible == true
                 || Main.drawingPlayerChat
                 || PlayerInput.WritingText;
-        }
-
-        internal static KeyboardState InjectSpaceIfJumping(KeyboardState raw)
-        {
-            var cfg = ModContent.GetInstance<TouchCameraConfig>();
-            if (!IsLocked3D || cfg == null || !cfg.EnableTouchCameraFix || !cfg.BridgeJumpToSpaceKey || IsUiOpen())
-                return raw;
-
-            bool jumpActive = JumpLatchFrames > 0
-                || PlayerInput.Triggers.Current.Jump
-                || PlayerInput.Triggers.JustPressed.Jump
-                || (Main.LocalPlayer != null && Main.LocalPlayer.controlJump)
-                || IsGamepadJumpPressed();
-
-            if (!jumpActive || raw.IsKeyDown(Keys.Space))
-                return raw;
-
-            Keys[] pressed = raw.GetPressedKeys();
-            Keys[] combined = new Keys[pressed.Length + 1];
-            Array.Copy(pressed, combined, pressed.Length);
-            combined[pressed.Length] = Keys.Space;
-            return new KeyboardState(combined);
-        }
-
-        private static KeyboardState Hook_KeyboardGetState0(Func<KeyboardState> orig)
-        {
-            return InjectSpaceIfJumping(orig());
-        }
-
-        private static KeyboardState Hook_KeyboardGetState1(Func<PlayerIndex, KeyboardState> orig, PlayerIndex index)
-        {
-            return InjectSpaceIfJumping(orig(index));
         }
 
         internal static bool IsGamepadJumpPressed()
@@ -214,7 +162,7 @@ namespace TerraVoxelTouchFix
             }
         }
 
-        private static bool IsGamepadUsePressed()
+        internal static bool IsGamepadUsePressed()
         {
             try
             {
@@ -226,7 +174,7 @@ namespace TerraVoxelTouchFix
             }
         }
 
-        private static bool IsGamepadInteractPressed()
+        internal static bool IsGamepadInteractPressed()
         {
             try
             {
@@ -236,6 +184,18 @@ namespace TerraVoxelTouchFix
             {
                 return false;
             }
+        }
+
+        private static void Hook_VoxelPlayerSetControls(Action<ModPlayer> orig, ModPlayer self)
+        {
+            // Read controlJump set by tML Pocket Launcher's touch Jump button BEFORE VoxelPlayer zeroes it
+            if (self?.Player != null && self.Player.whoAmI == Main.myPlayer && !IsUiOpen())
+            {
+                if (self.Player.controlJump)
+                    RealJumpHeld = true;
+            }
+
+            orig(self);
         }
 
         private static void Hook_ReadMouse(
@@ -263,40 +223,17 @@ namespace TerraVoxelTouchFix
             lookX = 0f;
             lookY = 0f;
 
+            // Deliver clean, loop-free Jump state right before VoxelGame.Frame reads Triggers.Current.Jump
+            if (cfg.BridgeJumpButton)
+                PlayerInput.Triggers.Current.Jump = RealJumpHeld;
+
             MouseState state = Mouse.GetState();
             bool rawScreenTouch = state.LeftButton == ButtonState.Pressed;
             bool rawRight = state.RightButton == ButtonState.Pressed;
 
-            if (rawScreenTouch)
-                _screenTouchCooldown = 4;
-            else if (_screenTouchCooldown > 0)
-                _screenTouchCooldown--;
-
-            if (cfg.BlockScreenTouchAttack)
-            {
-                // Empty-screen drags set rawScreenTouch=true AND mirror into MouseLeft.
-                // Dedicated overlay button-UseItem sets MouseLeft/controlUseItem WITHOUT rawScreenTouch.
-                bool allowOverlayAttack = !rawScreenTouch && _screenTouchCooldown == 0;
-                leftDown = allowOverlayAttack && (
-                    TouchUseHeld
-                    || PlayerInput.Triggers.Current.MouseLeft
-                    || (Main.LocalPlayer != null && Main.LocalPlayer.controlUseItem)
-                    || IsGamepadUsePressed());
-
-                rightDown = rawRight
-                    || TouchInteractHeld
-                    || PlayerInput.Triggers.Current.MouseRight
-                    || (Main.LocalPlayer != null && Main.LocalPlayer.controlUseTile)
-                    || IsGamepadInteractPressed();
-            }
-            else
-            {
-                leftDown = rawScreenTouch || TouchUseHeld || PlayerInput.Triggers.Current.MouseLeft;
-                rightDown = rawRight || TouchInteractHeld || PlayerInput.Triggers.Current.MouseRight;
-            }
-
             bool wasLocked = _cursorLockedField != null && (bool)(_cursorLockedField.GetValue(self) ?? false);
             long now = Stopwatch.GetTimestamp();
+            bool cursorMoved = false;
 
             if (!wasLocked)
             {
@@ -309,6 +246,8 @@ namespace TerraVoxelTouchFix
                 _prevUsingGamepad = PlayerInput.UsingGamepad;
                 _hasPrev = true;
                 _graceFrames = 5;
+                _suppressAttackUntilRelease = true;
+                _lastCursorMoveTimestamp = now;
                 _lastMoveTimestamp = now;
                 _lastFrameTimestamp = now;
             }
@@ -334,6 +273,9 @@ namespace TerraVoxelTouchFix
 
                 if (!_hasPrev || modeFlipped || touchEdgeChanged)
                 {
+                    if (_hasPrev && (state.X != _prevX || state.Y != _prevY))
+                        cursorMoved = true;
+
                     _prevX = state.X;
                     _prevY = state.Y;
                     _hasPrev = true;
@@ -349,6 +291,8 @@ namespace TerraVoxelTouchFix
 
                     if (rawDx != 0 || rawDy != 0)
                     {
+                        cursorMoved = true;
+
                         double idleMs = _lastMoveTimestamp > 0
                             ? (now - _lastMoveTimestamp) * 1000.0 / Stopwatch.Frequency
                             : 0.0;
@@ -415,6 +359,40 @@ namespace TerraVoxelTouchFix
                 lookY = Math.Clamp(finalY, -cfg.MaxTurnPixelsPerFrame, cfg.MaxTurnPixelsPerFrame);
             }
 
+            if (cursorMoved)
+                _lastCursorMoveTimestamp = now;
+
+            double msSinceCursorMove = _lastCursorMoveTimestamp > 0
+                ? (now - _lastCursorMoveTimestamp) * 1000.0 / Stopwatch.Frequency
+                : 9999.0;
+            bool recentlyDragged = msSinceCursorMove < cfg.DragAttackSuppressMs;
+
+            // Any empty-screen touch or drag locks out attacking until finger lifts completely
+            bool anyLeftSignal = rawScreenTouch || RealUseHeld || PlayerInput.Triggers.Current.MouseLeft;
+            if (cursorMoved || (!cfg.OnlyBlockAttackWhileDragging && rawScreenTouch))
+                _suppressAttackUntilRelease = true;
+            else if (!anyLeftSignal)
+                _suppressAttackUntilRelease = false;
+
+            if (cfg.BlockScreenTouchAttack)
+            {
+                bool blockedByScreenDrag = _suppressAttackUntilRelease
+                    || recentlyDragged
+                    || (!cfg.OnlyBlockAttackWhileDragging && rawScreenTouch);
+
+                bool overlayUseDown = RealUseHeld || IsGamepadUsePressed();
+                leftDown = !blockedByScreenDrag && overlayUseDown;
+
+                rightDown = rawRight
+                    || RealInteractHeld
+                    || IsGamepadInteractPressed();
+            }
+            else
+            {
+                leftDown = rawScreenTouch || RealUseHeld || IsGamepadUsePressed();
+                rightDown = rawRight || RealInteractHeld || IsGamepadInteractPressed();
+            }
+
             bool waitForRelease = _waitForReleaseField != null && (bool)(_waitForReleaseField.GetValue(self) ?? false);
             if (waitForRelease)
             {
@@ -433,63 +411,25 @@ namespace TerraVoxelTouchFix
             if (TerraVoxelTouchFix.IsUiOpen())
             {
                 TerraVoxelTouchFix.IsLocked3D = false;
-                TerraVoxelTouchFix.TouchUseHeld = false;
-                TerraVoxelTouchFix.TouchInteractHeld = false;
-                TerraVoxelTouchFix.JumpLatchFrames = 0;
+                TerraVoxelTouchFix.RealUseHeld = false;
+                TerraVoxelTouchFix.RealInteractHeld = false;
+                TerraVoxelTouchFix.RealJumpHeld = false;
                 return;
             }
 
-            TerraVoxelTouchFix.TouchUseHeld = PlayerInput.Triggers.Current.MouseLeft
-                || (Main.LocalPlayer != null && Main.LocalPlayer.controlUseItem);
+            // Read ONLY fresh PlayerInput/GamePad state — NEVER read LocalPlayer.controlUseItem back
+            TerraVoxelTouchFix.RealUseHeld = PlayerInput.Triggers.Current.MouseLeft;
+            TerraVoxelTouchFix.RealInteractHeld = PlayerInput.Triggers.Current.MouseRight;
 
-            TerraVoxelTouchFix.TouchInteractHeld = PlayerInput.Triggers.Current.MouseRight
-                || (Main.LocalPlayer != null && Main.LocalPlayer.controlUseTile);
-
-            bool jumpSignal = PlayerInput.Triggers.Current.Jump
+            // Fresh Jump state for THIS tick only (no Keys.Space injection = zero infinite jump loop)
+            TerraVoxelTouchFix.RealJumpHeld = PlayerInput.Triggers.Current.Jump
                 || PlayerInput.Triggers.JustPressed.Jump
-                || (Main.LocalPlayer != null && Main.LocalPlayer.controlJump)
                 || TerraVoxelTouchFix.IsGamepadJumpPressed();
-
-            if (jumpSignal)
-                TerraVoxelTouchFix.JumpLatchFrames = 4;
-            else if (TerraVoxelTouchFix.JumpLatchFrames > 0)
-                TerraVoxelTouchFix.JumpLatchFrames--;
-
-            if (TerraVoxelTouchFix.JumpLatchFrames > 0 && TerraVoxelTouchFix.IsLocked3D)
-            {
-                PlayerInput.Triggers.Current.Jump = true;
-                Main.keyState = TerraVoxelTouchFix.InjectSpaceIfJumping(Main.keyState);
-            }
         }
 
         public override void OnWorldUnload()
         {
             TerraVoxelTouchFix.ResetAll();
-        }
-    }
-
-    public class TouchJumpBridgePlayer : ModPlayer
-    {
-        public override void SetControls()
-        {
-            if (Player.whoAmI != Main.myPlayer || TerraVoxelTouchFix.IsUiOpen())
-                return;
-
-            if (Player.controlJump || PlayerInput.Triggers.Current.Jump)
-                TerraVoxelTouchFix.JumpLatchFrames = 4;
-        }
-
-        public override void PreUpdateMovement()
-        {
-            if (Player.whoAmI != Main.myPlayer || TerraVoxelTouchFix.IsUiOpen())
-                return;
-
-            if (Player.controlJump)
-            {
-                TerraVoxelTouchFix.JumpLatchFrames = 4;
-                PlayerInput.Triggers.Current.Jump = true;
-                Main.keyState = TerraVoxelTouchFix.InjectSpaceIfJumping(Main.keyState);
-            }
         }
     }
 }
