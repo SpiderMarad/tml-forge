@@ -1,0 +1,3 @@
+Universal KB/M Bridge (v0.2.0)
+Syncs Android multi-touch controls and physical GamePad controllers to PC keyboard/mouse-only mods.
+Features automatic Mouse.SetPosition lock detection, software relative look, loop-free TouchPanel & GamePad routing, repositionable virtual KB/M touch buttons, and a live telemetry HUD (/kbm).
