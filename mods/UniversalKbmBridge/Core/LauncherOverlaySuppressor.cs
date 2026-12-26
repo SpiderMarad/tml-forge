@@ -82,11 +82,11 @@ namespace UniversalKbmBridge.Core
                     InspectAndHookAssembly(asm, logger);
                 }
 
-                logger?.Info($"UniversalKbmBridge v0.4.0: LauncherOverlaySuppressor scanned {_launcherAssemblies.Count} launcher asm(s), hooked {_hookedDrawMethods} draw method(s), found {_boolToggles.Count} visibility toggle(s).");
+                logger?.Info($"UniversalKbmBridge v0.5.0: LauncherOverlaySuppressor scanned {_launcherAssemblies.Count} launcher asm(s), hooked {_hookedDrawMethods} draw method(s), found {_boolToggles.Count} visibility toggle(s).");
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.4.0: LauncherOverlaySuppressor load warning: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.5.0: LauncherOverlaySuppressor load warning: {ex.Message}");
             }
         }
 
@@ -162,7 +162,7 @@ namespace UniversalKbmBridge.Core
 
         public static void PrintProbeReport()
         {
-            Main.NewText($"[KBM Probe v0.4.0] Suppress={StatusSummary}", new Color(56, 189, 248));
+            Main.NewText($"[KBM Probe v0.5.0] Suppress={StatusSummary}", new Color(56, 189, 248));
             Main.NewText($"  Launcher Asms ({_launcherAssemblies.Count}): {(_launcherAssemblies.Count > 0 ? string.Join(", ", _launcherAssemblies) : "none detected")}", new Color(203, 213, 225));
             Main.NewText($"  Matched Layers ({_matchedLayers.Count}): {(_matchedLayers.Count > 0 ? string.Join(", ", _matchedLayers) : "none")}", new Color(110, 231, 183));
             Main.NewText($"  Hooked Draws ({_hookedTargets.Count}): {(_hookedTargets.Count > 0 ? string.Join(", ", _hookedTargets) : "none")}", new Color(250, 204, 21));
