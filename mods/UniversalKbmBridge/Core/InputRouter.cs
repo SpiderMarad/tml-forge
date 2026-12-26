@@ -4,10 +4,12 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Text;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Input;
 using Terraria;
 using Terraria.ModLoader;
 using Terraria.ModLoader.Config;
 using UniversalKbmBridge.Config;
+using UniversalKbmBridge.UI;
 
 namespace UniversalKbmBridge.Core
 {
@@ -27,6 +29,15 @@ namespace UniversalKbmBridge.Core
         }
 
         public static bool LayoutEditMode;
+        public static bool QuickDockExpanded;
+
+        // Toggle latch states (flipped on button-down edge, cleared on Reset)
+        public static bool CrouchToggleLatched;
+        public static bool Extra1Latched;
+        public static bool Extra2Latched;
+        public static bool Extra3Latched;
+        public static bool Extra4Latched;
+
         private static int _draggingButtonIndex = -1;
         private static int _draggingFingerId = -1;
 
@@ -35,8 +46,12 @@ namespace UniversalKbmBridge.Core
 
         private static long _lastTouchActivityTicks;
         private static long _lastFrameTicks;
+        private static long _lastDockTapTicks;
         private static bool _prevGpLB;
         private static bool _prevGpRB;
+        private static bool _prevGpLT;
+        private static bool _prevGpRT;
+        private static bool _prevGpX;
 
         // Persistent virtual cursor position for physical controller menu/2D navigation
         private static bool _virtualCursorInit;
@@ -47,14 +62,24 @@ namespace UniversalKbmBridge.Core
         public static void Reset()
         {
             LayoutEditMode = false;
+            QuickDockExpanded = false;
+            CrouchToggleLatched = false;
+            Extra1Latched = false;
+            Extra2Latched = false;
+            Extra3Latched = false;
+            Extra4Latched = false;
             _draggingButtonIndex = -1;
             _draggingFingerId = -1;
             _fingers.Clear();
             _expiredIds.Clear();
             _lastTouchActivityTicks = 0;
             _lastFrameTicks = 0;
+            _lastDockTapTicks = 0;
             _prevGpLB = false;
             _prevGpRB = false;
+            _prevGpLT = false;
+            _prevGpRT = false;
+            _prevGpX = false;
             _virtualCursorInit = false;
             _lastGamepadCursorTicks = 0;
         }
@@ -72,6 +97,21 @@ namespace UniversalKbmBridge.Core
             cfg.JumpY = 0.565f;
             cfg.CrouchX = 0.685f;
             cfg.CrouchY = 0.915f;
+
+            cfg.Extra1X = 0.795f;
+            cfg.Extra1Y = 0.720f;
+            cfg.Extra2X = 0.685f;
+            cfg.Extra2Y = 0.755f;
+            cfg.Extra3X = 0.585f;
+            cfg.Extra3Y = 0.915f;
+            cfg.Extra4X = 0.585f;
+            cfg.Extra4Y = 0.755f;
+
+            TrySaveConfig(cfg);
+        }
+
+        public static void SaveConfigNow(BridgeConfig cfg)
+        {
             TrySaveConfig(cfg);
         }
 
@@ -104,19 +144,19 @@ namespace UniversalKbmBridge.Core
                 && ((now - _lastTouchActivityTicks) * 1000.0 / Stopwatch.Frequency) < 1000.0;
             output.TouchRecentlyActive = touchRecentlyActive;
 
-            // Layout Edit Mode: let user drag virtual buttons directly on screen
+            // Layout Edit Mode: let user drag virtual buttons directly on screen (and still tap Quick Dock to exit)
             if (LayoutEditMode && !snap.UiOpen)
             {
-                HandleLayoutEditDrag(snap, cfg);
+                HandleLayoutEditDrag(snap, cfg, now);
                 output.Mode = BridgeMode.Passthrough;
                 output.ActiveRolesSummary = "EDIT-LAYOUT";
                 return output;
             }
 
-            // Determine active BridgeMode automatically using latched lock detection
+            // Determine active BridgeMode automatically using latched lock detection + ProfileMode
             if (snap.UiOpen)
                 output.Mode = BridgeMode.MenuUi;
-            else if (snap.LockLatched)
+            else if (cfg.ProfileMode != BridgeProfileMode.TwoDUniversal && snap.LockLatched)
                 output.Mode = BridgeMode.RelativeLock;
             else if (snap.GamePadConnected && cfg.EnableGamepadBridge && cfg.EnableGamepadVirtualCursor)
                 output.Mode = BridgeMode.AbsoluteCursor;
@@ -142,16 +182,45 @@ namespace UniversalKbmBridge.Core
             {
                 _prevGpLB = false;
                 _prevGpRB = false;
+                _prevGpLT = false;
+                _prevGpRT = false;
+                _prevGpX = false;
+            }
+
+            // Apply active toggle-latched buttons when not in menus
+            if (output.Mode != BridgeMode.MenuUi)
+            {
+                if (cfg.ToggleCrouch && CrouchToggleLatched)
+                {
+                    output.KeyCrouch = true;
+                    output.BtnCrouchActive = true;
+                }
+
+                ApplyExtraToggleLatch(cfg.Extra1Enabled, cfg.Extra1Toggle, Extra1Latched, cfg.Extra1Key, output, ref output.BtnExtra1Active);
+                ApplyExtraToggleLatch(cfg.Extra2Enabled, cfg.Extra2Toggle, Extra2Latched, cfg.Extra2Key, output, ref output.BtnExtra2Active);
+                ApplyExtraToggleLatch(cfg.Extra3Enabled, cfg.Extra3Toggle, Extra3Latched, cfg.Extra3Key, output, ref output.BtnExtra3Active);
+                ApplyExtraToggleLatch(cfg.Extra4Enabled, cfg.Extra4Toggle, Extra4Latched, cfg.Extra4Key, output, ref output.BtnExtra4Active);
             }
 
             output.ActiveRolesSummary = BuildRolesSummary();
             return output;
         }
 
+        private static void ApplyExtraToggleLatch(bool enabled, bool isToggle, bool latched, string keyName, VirtualKbmState output, ref bool visualActive)
+        {
+            if (!enabled || !isToggle || !latched)
+                return;
+
+            visualActive = true;
+            if (ProfileManager.TryParseKey(keyName, out Keys k))
+                output.AddExtraKey(k);
+        }
+
         private static void RouteTouchPanel(RawInputSnapshot snap, BridgeConfig cfg, VirtualKbmState output, long now)
         {
             float aspect = snap.BackBufferW / (float)Math.Max(1, snap.BackBufferH);
-            bool buttonsActive = cfg.ShowVirtualButtons && (!cfg.VirtualButtonsOnlyInLockMode || output.Mode == BridgeMode.RelativeLock);
+            bool coreButtonsActive = ProfileManager.ShouldShowCoreButtons(cfg, output.Mode, false);
+            bool extraButtonsActive = ProfileManager.ShouldShowExtraButtons(cfg, output.Mode, false);
 
             // 1. Ingest all current TouchPanel contacts
             for (int i = 0; i < snap.Touches.Count; i++)
@@ -180,7 +249,25 @@ namespace UniversalKbmBridge.Core
 
                 if (isNew)
                 {
-                    FingerRole role = ClassifyFingerDown(tf.NormX, tf.NormY, aspect, cfg, buttonsActive, output.Mode);
+                    // Check Quick Dock tap FIRST so dock buttons never leak to camera/attack
+                    if (cfg.ShowQuickDock && TryHandleQuickDockTap(tf.NormX, tf.NormY, cfg, now))
+                    {
+                        _fingers[tf.Id] = new TrackedFinger
+                        {
+                            Id = tf.Id,
+                            Role = FingerRole.QuickDock,
+                            StartX = tf.X,
+                            StartY = tf.Y,
+                            LastX = tf.X,
+                            LastY = tf.Y,
+                            LastNormX = tf.NormX,
+                            LastNormY = tf.NormY,
+                            LastEventTicks = now,
+                        };
+                        continue;
+                    }
+
+                    FingerRole role = ClassifyFingerDown(tf.NormX, tf.NormY, aspect, cfg, coreButtonsActive, extraButtonsActive, output.Mode);
                     tracked = new TrackedFinger
                     {
                         Id = tf.Id,
@@ -194,6 +281,19 @@ namespace UniversalKbmBridge.Core
                         LastEventTicks = now,
                     };
                     _fingers[tf.Id] = tracked;
+
+                    // Handle edge-triggered toggle buttons cleanly on finger-down
+                    if (role == FingerRole.ButtonCrouch && cfg.ToggleCrouch)
+                        CrouchToggleLatched = !CrouchToggleLatched;
+                    else if (role == FingerRole.ButtonExtra1 && cfg.Extra1Toggle)
+                        Extra1Latched = !Extra1Latched;
+                    else if (role == FingerRole.ButtonExtra2 && cfg.Extra2Toggle)
+                        Extra2Latched = !Extra2Latched;
+                    else if (role == FingerRole.ButtonExtra3 && cfg.Extra3Toggle)
+                        Extra3Latched = !Extra3Latched;
+                    else if (role == FingerRole.ButtonExtra4 && cfg.Extra4Toggle)
+                        Extra4Latched = !Extra4Latched;
+
                     continue;
                 }
 
@@ -235,12 +335,7 @@ namespace UniversalKbmBridge.Core
                 TrackedFinger f = kvp.Value;
                 double ageMs = (now - f.LastEventTicks) * 1000.0 / Stopwatch.Frequency;
 
-                bool isButtonRole = f.Role == FingerRole.ButtonLeftClick
-                    || f.Role == FingerRole.ButtonRightClick
-                    || f.Role == FingerRole.ButtonJump
-                    || f.Role == FingerRole.ButtonCrouch;
-
-                if (isButtonRole)
+                if (IsButtonRole(f.Role))
                 {
                     bool stationaryHoldAlive = rawAnyBtn && rawMouseValid
                         && IsNearPoint(rawMouseNormX, rawMouseNormY, f.LastNormX, f.LastNormY, aspect, cfg.ButtonRadiusScale * 1.5f);
@@ -279,8 +374,47 @@ namespace UniversalKbmBridge.Core
                         break;
 
                     case FingerRole.ButtonCrouch:
-                        output.KeyCrouch = true;
-                        output.BtnCrouchActive = true;
+                        if (!cfg.ToggleCrouch)
+                        {
+                            output.KeyCrouch = true;
+                            output.BtnCrouchActive = true;
+                        }
+                        break;
+
+                    case FingerRole.ButtonExtra1:
+                        if (!cfg.Extra1Toggle)
+                        {
+                            output.BtnExtra1Active = true;
+                            if (ProfileManager.TryParseKey(cfg.Extra1Key, out Keys k1))
+                                output.AddExtraKey(k1);
+                        }
+                        break;
+
+                    case FingerRole.ButtonExtra2:
+                        if (!cfg.Extra2Toggle)
+                        {
+                            output.BtnExtra2Active = true;
+                            if (ProfileManager.TryParseKey(cfg.Extra2Key, out Keys k2))
+                                output.AddExtraKey(k2);
+                        }
+                        break;
+
+                    case FingerRole.ButtonExtra3:
+                        if (!cfg.Extra3Toggle)
+                        {
+                            output.BtnExtra3Active = true;
+                            if (ProfileManager.TryParseKey(cfg.Extra3Key, out Keys k3))
+                                output.AddExtraKey(k3);
+                        }
+                        break;
+
+                    case FingerRole.ButtonExtra4:
+                        if (!cfg.Extra4Toggle)
+                        {
+                            output.BtnExtra4Active = true;
+                            if (ProfileManager.TryParseKey(cfg.Extra4Key, out Keys k4))
+                                output.AddExtraKey(k4);
+                        }
                         break;
 
                     case FingerRole.LeftMoveZone:
@@ -299,48 +433,147 @@ namespace UniversalKbmBridge.Core
             }
         }
 
+        private static bool TryHandleQuickDockTap(float nx, float ny, BridgeConfig cfg, long now)
+        {
+            // Debounce dock taps cleanly (180ms)
+            if (_lastDockTapTicks > 0 && ((now - _lastDockTapTicks) * 1000.0 / Stopwatch.Frequency) < 180.0)
+                return false;
+
+            float cx = cfg.QuickDockX;
+            float cy = cfg.QuickDockY;
+
+            // Main KBM toggle pill hitbox
+            if (MathF.Abs(nx - cx) <= 0.042f && MathF.Abs(ny - (cy + 0.020f)) <= 0.028f)
+            {
+                QuickDockExpanded = !QuickDockExpanded;
+                _lastDockTapTicks = now;
+                return true;
+            }
+
+            if (!QuickDockExpanded)
+                return false;
+
+            // Expanded sub-buttons directly below KBM pill: EDIT | HUD | LOCK
+            float rowY = cy + 0.072f;
+            if (MathF.Abs(ny - rowY) > 0.030f)
+                return false;
+
+            if (MathF.Abs(nx - (cx - 0.062f)) <= 0.030f)
+            {
+                LayoutEditMode = !LayoutEditMode;
+                if (!LayoutEditMode)
+                    TrySaveConfig(cfg);
+                _lastDockTapTicks = now;
+                Main.NewText($"Universal KB/M Bridge Layout Edit: {(LayoutEditMode ? "ON (drag buttons)" : "OFF (saved)")}", new Color(250, 204, 21));
+                return true;
+            }
+
+            if (MathF.Abs(nx - cx) <= 0.030f)
+            {
+                LiveInputHud.Visible = !LiveInputHud.Visible;
+                _lastDockTapTicks = now;
+                return true;
+            }
+
+            if (MathF.Abs(nx - (cx + 0.062f)) <= 0.030f)
+            {
+                VirtualKbmEmitter.ToggleManualLock();
+                _lastDockTapTicks = now;
+                Main.NewText($"Universal KB/M Bridge Cursor Lock: {(VirtualKbmEmitter.IsLockLatched ? "LATCHED" : "UNLOCKED")}", new Color(251, 146, 60));
+                return true;
+            }
+
+            return false;
+        }
+
+        private static Vector2 ApplyStickCurve(Vector2 stick, float deadzone, float curve)
+        {
+            float mag = stick.Length();
+            if (mag <= deadzone)
+                return Vector2.Zero;
+
+            float norm = Math.Clamp((mag - deadzone) / Math.Max(0.05f, 1f - deadzone), 0f, 1f);
+            float curved = MathF.Pow(norm, Math.Clamp(curve, 1f, 3f));
+            return (stick / mag) * curved;
+        }
+
         private static void RouteGamePad(RawInputSnapshot snap, BridgeConfig cfg, VirtualKbmState output, long now, float dtSec, float dtScale)
         {
             float dz = Math.Clamp(cfg.GamepadDeadzone, 0.05f, 0.45f);
+            float curve = Math.Clamp(cfg.GamepadResponseCurve, 1.0f, 3.0f);
 
-            // Left Stick -> WASD (when not in MenuUi)
+            bool southpaw = cfg.ControllerPreset == GamepadPreset.Southpaw;
+            bool bumperAttack = cfg.ControllerPreset == GamepadPreset.BumperAttack;
+
+            Vector2 moveStick = southpaw ? snap.RightStick : snap.LeftStick;
+            Vector2 lookStick = southpaw ? snap.LeftStick : snap.RightStick;
+
+            bool rtDown = snap.RightTrigger > 0.35f;
+            bool ltDown = snap.LeftTrigger > 0.35f;
+
+            // Movement & Actions (when not in MenuUi)
             if (output.Mode != BridgeMode.MenuUi)
             {
-                if (snap.LeftStick.Y > dz || snap.GpDUp) output.KeyW = true;
-                if (snap.LeftStick.Y < -dz || snap.GpDDown) output.KeyS = true;
-                if (snap.LeftStick.X < -dz || snap.GpDLeft) output.KeyA = true;
-                if (snap.LeftStick.X > dz || snap.GpDRight) output.KeyD = true;
+                if (moveStick.Y > dz || snap.GpDUp) output.KeyW = true;
+                if (moveStick.Y < -dz || snap.GpDDown) output.KeyS = true;
+                if (moveStick.X < -dz || snap.GpDLeft) output.KeyA = true;
+                if (moveStick.X > dz || snap.GpDRight) output.KeyD = true;
 
-                // Face buttons & triggers
+                // Jump
                 if (snap.GpA) output.KeySpace = true;
-                if (snap.GpX) output.KeyCrouch = true;
+
+                // Crouch (supports ToggleCrouch cleanly on rising edge)
+                if (cfg.ToggleCrouch)
+                {
+                    if (snap.GpX && !_prevGpX)
+                        CrouchToggleLatched = !CrouchToggleLatched;
+                }
+                else if (snap.GpX)
+                {
+                    output.KeyCrouch = true;
+                }
+
+                // Interact & Extra1 (Y button fires Extra1 key when configured)
                 if (snap.GpB) output.KeyInteract = true;
+                if (snap.GpY && cfg.Extra1Enabled && ProfileManager.TryParseKey(cfg.Extra1Key, out Keys gpExtraKey))
+                    output.AddExtraKey(gpExtraKey);
 
-                if (snap.RightTrigger > 0.35f) output.MouseLeft = true;
-                if (snap.LeftTrigger > 0.35f || snap.GpB) output.MouseRight = true;
-
-                // LB / RB -> edge-triggered mouse wheel steps for hotbar cycling
-                if (snap.GpLB && !_prevGpLB) output.ScrollDeltaStep -= 1;
-                if (snap.GpRB && !_prevGpRB) output.ScrollDeltaStep += 1;
+                if (bumperAttack)
+                {
+                    if (snap.GpRB) output.MouseLeft = true;
+                    if (snap.GpLB || snap.GpB) output.MouseRight = true;
+                    if (ltDown && !_prevGpLT) output.ScrollDeltaStep -= 1;
+                    if (rtDown && !_prevGpRT) output.ScrollDeltaStep += 1;
+                }
+                else
+                {
+                    if (rtDown) output.MouseLeft = true;
+                    if (ltDown || snap.GpB) output.MouseRight = true;
+                    if (snap.GpLB && !_prevGpLB) output.ScrollDeltaStep -= 1;
+                    if (snap.GpRB && !_prevGpRB) output.ScrollDeltaStep += 1;
+                }
             }
             else
             {
-                if (snap.RightTrigger > 0.35f || snap.GpA) output.MouseLeft = true;
-                if (snap.LeftTrigger > 0.35f || snap.GpB) output.MouseRight = true;
+                if (rtDown || snap.GpA) output.MouseLeft = true;
+                if (ltDown || snap.GpB) output.MouseRight = true;
             }
 
             _prevGpLB = snap.GpLB;
             _prevGpRB = snap.GpRB;
+            _prevGpLT = ltDown;
+            _prevGpRT = rtDown;
+            _prevGpX = snap.GpX;
 
-            // Right Stick (or Left Stick in menus) -> Relative Look OR Virtual Cursor
+            // Look Stick -> Relative Look (with response curve) OR Virtual Cursor
+            Vector2 curvedLook = ApplyStickCurve(lookStick, dz, curve);
+
             if (output.Mode == BridgeMode.RelativeLock)
             {
-                if (MathF.Abs(snap.RightStick.X) > dz)
-                    output.LookDeltaX += snap.RightStick.X * cfg.GamepadLookSensitivity * dtScale;
-
-                if (MathF.Abs(snap.RightStick.Y) > dz)
+                if (curvedLook != Vector2.Zero)
                 {
-                    float sy = -snap.RightStick.Y * cfg.GamepadLookSensitivity * cfg.VerticalSensitivityMultiplier * dtScale;
+                    output.LookDeltaX += curvedLook.X * cfg.GamepadLookSensitivity * dtScale;
+                    float sy = -curvedLook.Y * cfg.GamepadLookSensitivity * cfg.VerticalSensitivityMultiplier * dtScale;
                     output.LookDeltaY += cfg.InvertY ? -sy : sy;
                 }
             }
@@ -353,12 +586,11 @@ namespace UniversalKbmBridge.Core
                     _virtualCursorInit = true;
                 }
 
-                Vector2 cursorStick = output.Mode == BridgeMode.MenuUi && snap.RightStick.LengthSquared() < dz * dz
-                    ? snap.LeftStick
-                    : snap.RightStick;
+                Vector2 cursorStick = output.Mode == BridgeMode.MenuUi && lookStick.LengthSquared() < dz * dz
+                    ? ApplyStickCurve(moveStick, dz, curve)
+                    : curvedLook;
 
-                bool stickActive = MathF.Abs(cursorStick.X) > dz || MathF.Abs(cursorStick.Y) > dz;
-                if (stickActive)
+                if (cursorStick != Vector2.Zero)
                 {
                     _virtualCursorX = Math.Clamp(_virtualCursorX + cursorStick.X * cfg.GamepadCursorSpeed * dtSec, 0f, snap.BackBufferW);
                     _virtualCursorY = Math.Clamp(_virtualCursorY - cursorStick.Y * cfg.GamepadCursorSpeed * dtSec, 0f, snap.BackBufferH);
@@ -377,12 +609,32 @@ namespace UniversalKbmBridge.Core
             }
         }
 
-        private static FingerRole ClassifyFingerDown(float nx, float ny, float aspect, BridgeConfig cfg, bool buttonsActive, BridgeMode mode)
+        private static bool IsButtonRole(FingerRole role)
         {
-            // 1. Check virtual KB/M touch buttons FIRST (highest priority)
-            if (buttonsActive)
+            return role == FingerRole.ButtonLeftClick
+                || role == FingerRole.ButtonRightClick
+                || role == FingerRole.ButtonJump
+                || role == FingerRole.ButtonCrouch
+                || role == FingerRole.ButtonExtra1
+                || role == FingerRole.ButtonExtra2
+                || role == FingerRole.ButtonExtra3
+                || role == FingerRole.ButtonExtra4;
+        }
+
+        private static FingerRole ClassifyFingerDown(
+            float nx,
+            float ny,
+            float aspect,
+            BridgeConfig cfg,
+            bool coreButtonsActive,
+            bool extraButtonsActive,
+            BridgeMode mode)
+        {
+            float r = cfg.ButtonRadiusScale;
+
+            // 1. Check core virtual KB/M touch buttons FIRST
+            if (coreButtonsActive)
             {
-                float r = cfg.ButtonRadiusScale;
                 if (IsNearPoint(nx, ny, cfg.LeftClickX, cfg.LeftClickY, aspect, r))
                     return FingerRole.ButtonLeftClick;
                 if (IsNearPoint(nx, ny, cfg.RightClickX, cfg.RightClickY, aspect, r))
@@ -393,19 +645,33 @@ namespace UniversalKbmBridge.Core
                     return FingerRole.ButtonCrouch;
             }
 
-            // 2. Left deadzone (left movement stick, hotbar, quick potions, settings)
+            // 2. Check custom Extra 1..4 touch key buttons
+            if (extraButtonsActive)
+            {
+                float er = r * 0.88f;
+                if (cfg.Extra1Enabled && IsNearPoint(nx, ny, cfg.Extra1X, cfg.Extra1Y, aspect, er))
+                    return FingerRole.ButtonExtra1;
+                if (cfg.Extra2Enabled && IsNearPoint(nx, ny, cfg.Extra2X, cfg.Extra2Y, aspect, er))
+                    return FingerRole.ButtonExtra2;
+                if (cfg.Extra3Enabled && IsNearPoint(nx, ny, cfg.Extra3X, cfg.Extra3Y, aspect, er))
+                    return FingerRole.ButtonExtra3;
+                if (cfg.Extra4Enabled && IsNearPoint(nx, ny, cfg.Extra4X, cfg.Extra4Y, aspect, er))
+                    return FingerRole.ButtonExtra4;
+            }
+
+            // 3. Left deadzone (left movement stick, hotbar, quick potions, settings)
             if (nx < cfg.LeftDeadZoneRatio)
                 return cfg.MirrorTouchLeftZoneToWASD && ny > 0.45f ? FingerRole.LeftMoveZone : FingerRole.Ignored;
 
-            // 3. Top-right HUD / minimap exclusion zone (hearts, chat, map buttons, 3D minimap)
+            // 4. Top-right HUD / minimap exclusion zone (hearts, chat, map buttons, 3D minimap)
             if (nx > 0.72f && ny < 0.38f)
                 return FingerRole.Ignored;
 
-            // 4. Empty right-side screen space -> pure Camera Look (never attacks or right-clicks!)
+            // 5. Empty right-side screen space -> pure Camera Look (never attacks or right-clicks!)
             return mode == BridgeMode.RelativeLock ? FingerRole.CameraLook : FingerRole.Ignored;
         }
 
-        private static void HandleLayoutEditDrag(RawInputSnapshot snap, BridgeConfig cfg)
+        private static void HandleLayoutEditDrag(RawInputSnapshot snap, BridgeConfig cfg, long now)
         {
             float aspect = snap.BackBufferW / (float)Math.Max(1, snap.BackBufferH);
 
@@ -423,6 +689,10 @@ namespace UniversalKbmBridge.Core
 
                 if (_draggingButtonIndex < 0)
                 {
+                    // Allow tapping Quick Dock even while in Edit Mode to save & exit without chat
+                    if (tf.IsPressed && cfg.ShowQuickDock && TryHandleQuickDockTap(tf.NormX, tf.NormY, cfg, now))
+                        return;
+
                     _draggingButtonIndex = HitTestButtonIndex(tf.NormX, tf.NormY, aspect, cfg);
                     _draggingFingerId = tf.Id;
                 }
@@ -454,6 +724,10 @@ namespace UniversalKbmBridge.Core
             if (IsNearPoint(nx, ny, cfg.RightClickX, cfg.RightClickY, aspect, r)) return 1;
             if (IsNearPoint(nx, ny, cfg.JumpX, cfg.JumpY, aspect, r)) return 2;
             if (cfg.EnableCrouchButton && IsNearPoint(nx, ny, cfg.CrouchX, cfg.CrouchY, aspect, r)) return 3;
+            if (cfg.Extra1Enabled && IsNearPoint(nx, ny, cfg.Extra1X, cfg.Extra1Y, aspect, r)) return 4;
+            if (cfg.Extra2Enabled && IsNearPoint(nx, ny, cfg.Extra2X, cfg.Extra2Y, aspect, r)) return 5;
+            if (cfg.Extra3Enabled && IsNearPoint(nx, ny, cfg.Extra3X, cfg.Extra3Y, aspect, r)) return 6;
+            if (cfg.Extra4Enabled && IsNearPoint(nx, ny, cfg.Extra4X, cfg.Extra4Y, aspect, r)) return 7;
             return -1;
         }
 
@@ -467,6 +741,10 @@ namespace UniversalKbmBridge.Core
                 case 1: cfg.RightClickX = nx; cfg.RightClickY = ny; break;
                 case 2: cfg.JumpX = nx; cfg.JumpY = ny; break;
                 case 3: cfg.CrouchX = nx; cfg.CrouchY = ny; break;
+                case 4: cfg.Extra1X = nx; cfg.Extra1Y = ny; break;
+                case 5: cfg.Extra2X = nx; cfg.Extra2Y = ny; break;
+                case 6: cfg.Extra3X = nx; cfg.Extra3Y = ny; break;
+                case 7: cfg.Extra4X = nx; cfg.Extra4Y = ny; break;
             }
         }
 
@@ -506,11 +784,16 @@ namespace UniversalKbmBridge.Core
                 if (sb.Length > 0) sb.Append(' ');
                 string tag = f.Role switch
                 {
+                    FingerRole.QuickDock => "DOCK",
                     FingerRole.CameraLook => "LOOK",
                     FingerRole.ButtonLeftClick => "LMB",
                     FingerRole.ButtonRightClick => "RMB",
                     FingerRole.ButtonJump => "JMP",
                     FingerRole.ButtonCrouch => "CRCH",
+                    FingerRole.ButtonExtra1 => "EX1",
+                    FingerRole.ButtonExtra2 => "EX2",
+                    FingerRole.ButtonExtra3 => "EX3",
+                    FingerRole.ButtonExtra4 => "EX4",
                     FingerRole.LeftMoveZone => "WASD",
                     _ => "IGN"
                 };

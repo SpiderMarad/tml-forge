@@ -75,6 +75,22 @@ namespace UniversalKbmBridge.Core
             _lastEmittedIntY = 0;
         }
 
+        public static void ToggleManualLock()
+        {
+            if (_lockLatched)
+            {
+                ForceUnlock();
+                return;
+            }
+
+            int backW = Main.instance?.GraphicsDevice?.PresentationParameters?.BackBufferWidth ?? Main.screenWidth;
+            int backH = Main.instance?.GraphicsDevice?.PresentationParameters?.BackBufferHeight ?? Main.screenHeight;
+            _lockCenterX = Math.Max(1, backW / 2);
+            _lockCenterY = Math.Max(1, backH / 2);
+            _lockLatched = true;
+            _lastSetPosTicks = Stopwatch.GetTimestamp();
+        }
+
         public static MouseState ReadRawMouse()
         {
             _bypassHooks = true;
@@ -149,11 +165,11 @@ namespace UniversalKbmBridge.Core
                     MonoModHooks.Add(kbGetState1, new Func<Func<PlayerIndex, KeyboardState>, PlayerIndex, KeyboardState>(Hook_KeyboardGetState1));
 
                 _hooksRegistered = true;
-                logger?.Info("UniversalKbmBridge v0.2.1: Registered latched Mouse & Keyboard virtual emitter hooks.");
+                logger?.Info("UniversalKbmBridge v0.3.0: Registered latched Mouse & Keyboard virtual emitter hooks.");
             }
             catch (Exception ex)
             {
-                logger?.Error($"UniversalKbmBridge v0.2.1: Failed to register emitter hooks: {ex}");
+                logger?.Error($"UniversalKbmBridge v0.3.0: Failed to register emitter hooks: {ex}");
             }
         }
 
@@ -270,7 +286,7 @@ namespace UniversalKbmBridge.Core
                 return;
             }
 
-            if (_state.Mode == BridgeMode.MenuUi || _state.Mode == BridgeMode.Passthrough)
+            if (_state.Mode == BridgeMode.MenuUi)
             {
                 ClearAssertedTriggers();
                 return;
@@ -451,29 +467,37 @@ namespace UniversalKbmBridge.Core
                 if (cfg == null || !cfg.EnableBridge || _state == null)
                     return raw;
 
-                if (_state.Mode == BridgeMode.MenuUi || _state.Mode == BridgeMode.Passthrough)
+                if (_state.Mode == BridgeMode.MenuUi)
                     return raw;
 
-                bool needAny = _state.KeyW || _state.KeyA || _state.KeyS || _state.KeyD
-                    || _state.KeySpace || _state.KeyCrouch || _state.KeyInteract;
+                bool needExtra = _state.ExtraKeys.Count > 0;
+                bool needCore = _state.Mode != BridgeMode.Passthrough
+                    && (_state.KeyW || _state.KeyA || _state.KeyS || _state.KeyD
+                        || _state.KeySpace || _state.KeyCrouch || _state.KeyInteract);
 
-                if (!needAny)
+                if (!needCore && !needExtra)
                     return raw;
 
                 var keys = new List<Keys>(raw.GetPressedKeys());
                 void AddKey(bool cond, Keys key)
                 {
-                    if (cond && !keys.Contains(key))
+                    if (cond && key != Keys.None && !keys.Contains(key))
                         keys.Add(key);
                 }
 
-                AddKey(_state.KeyW, Keys.W);
-                AddKey(_state.KeyA, Keys.A);
-                AddKey(_state.KeyS, Keys.S);
-                AddKey(_state.KeyD, Keys.D);
-                AddKey(_state.KeySpace, Keys.Space);
-                AddKey(_state.KeyCrouch, Keys.LeftControl);
-                AddKey(_state.KeyInteract, Keys.E);
+                if (needCore)
+                {
+                    AddKey(_state.KeyW, Keys.W);
+                    AddKey(_state.KeyA, Keys.A);
+                    AddKey(_state.KeyS, Keys.S);
+                    AddKey(_state.KeyD, Keys.D);
+                    AddKey(_state.KeySpace, Keys.Space);
+                    AddKey(_state.KeyCrouch, Keys.LeftControl);
+                    AddKey(_state.KeyInteract, Keys.E);
+                }
+
+                for (int i = 0; i < _state.ExtraKeys.Count; i++)
+                    AddKey(true, _state.ExtraKeys[i]);
 
                 return new KeyboardState(keys.ToArray());
             }
