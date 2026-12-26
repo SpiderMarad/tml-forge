@@ -1,15 +1,34 @@
 using System.ComponentModel;
 using Terraria.ModLoader.Config;
+using UniversalKbmBridge.Core;
 using UniversalKbmBridge.UI;
 
 namespace UniversalKbmBridge.Config
 {
+    public enum GamepadPreset
+    {
+        Standard,
+        BumperAttack,
+        Southpaw
+    }
+
+    public enum BridgeProfileMode
+    {
+        Auto,
+        ThreeDFpsLock,
+        TwoDUniversal
+    }
+
     public class BridgeConfig : ModConfig
     {
         public override ConfigScope Mode => ConfigScope.ClientSide;
 
+        // --- Core Bridge ---
         [DefaultValue(true)]
         public bool EnableBridge;
+
+        [DefaultValue(BridgeProfileMode.Auto)]
+        public BridgeProfileMode ProfileMode;
 
         [DefaultValue(true)]
         public bool EnableTouchBridge;
@@ -26,6 +45,10 @@ namespace UniversalKbmBridge.Config
         [DefaultValue(false)]
         public bool MirrorTouchLeftZoneToWASD;
 
+        [DefaultValue(false)]
+        public bool ToggleCrouch;
+
+        // --- Touch Look & Deadzones ---
         [Range(0.05f, 2.0f)]
         [Increment(0.05f)]
         [DefaultValue(0.45f)]
@@ -59,10 +82,19 @@ namespace UniversalKbmBridge.Config
         [DefaultValue(260)]
         public int TouchButtonHoldMs;
 
+        // --- Physical Controller ---
+        [DefaultValue(GamepadPreset.Standard)]
+        public GamepadPreset ControllerPreset;
+
         [Range(2.0f, 30.0f)]
         [Increment(0.5f)]
         [DefaultValue(11.0f)]
         public float GamepadLookSensitivity;
+
+        [Range(1.0f, 3.0f)]
+        [Increment(0.1f)]
+        [DefaultValue(1.6f)]
+        public float GamepadResponseCurve;
 
         [Range(300f, 2200f)]
         [Increment(50f)]
@@ -74,11 +106,15 @@ namespace UniversalKbmBridge.Config
         [DefaultValue(0.16f)]
         public float GamepadDeadzone;
 
+        // --- Core Virtual Touch Buttons ---
         [DefaultValue(true)]
         public bool ShowVirtualButtons;
 
         [DefaultValue(true)]
         public bool VirtualButtonsOnlyInLockMode;
+
+        [DefaultValue(true)]
+        public bool ShowExtraButtonsOutsideLock;
 
         [Range(0.0f, 1.0f)]
         [Increment(0.05f)]
@@ -133,7 +169,111 @@ namespace UniversalKbmBridge.Config
         [DefaultValue(0.915f)]
         public float CrouchY;
 
+        // --- Custom Extra Touch Buttons (Slots 1..4) ---
         [DefaultValue(true)]
+        public bool Extra1Enabled;
+
+        [DefaultValue("E")]
+        public string Extra1Label;
+
+        [DefaultValue("E")]
+        public string Extra1Key;
+
+        [DefaultValue(false)]
+        public bool Extra1Toggle;
+
+        [Range(0.05f, 0.96f)]
+        [Increment(0.01f)]
+        [DefaultValue(0.795f)]
+        public float Extra1X;
+
+        [Range(0.08f, 0.94f)]
+        [Increment(0.01f)]
+        [DefaultValue(0.720f)]
+        public float Extra1Y;
+
+        [DefaultValue(true)]
+        public bool Extra2Enabled;
+
+        [DefaultValue("SHFT")]
+        public string Extra2Label;
+
+        [DefaultValue("LeftShift")]
+        public string Extra2Key;
+
+        [DefaultValue(true)]
+        public bool Extra2Toggle;
+
+        [Range(0.05f, 0.96f)]
+        [Increment(0.01f)]
+        [DefaultValue(0.685f)]
+        public float Extra2X;
+
+        [Range(0.08f, 0.94f)]
+        [Increment(0.01f)]
+        [DefaultValue(0.755f)]
+        public float Extra2Y;
+
+        [DefaultValue(false)]
+        public bool Extra3Enabled;
+
+        [DefaultValue("R")]
+        public string Extra3Label;
+
+        [DefaultValue("R")]
+        public string Extra3Key;
+
+        [DefaultValue(false)]
+        public bool Extra3Toggle;
+
+        [Range(0.05f, 0.96f)]
+        [Increment(0.01f)]
+        [DefaultValue(0.585f)]
+        public float Extra3X;
+
+        [Range(0.08f, 0.94f)]
+        [Increment(0.01f)]
+        [DefaultValue(0.915f)]
+        public float Extra3Y;
+
+        [DefaultValue(false)]
+        public bool Extra4Enabled;
+
+        [DefaultValue("F")]
+        public string Extra4Label;
+
+        [DefaultValue("F")]
+        public string Extra4Key;
+
+        [DefaultValue(false)]
+        public bool Extra4Toggle;
+
+        [Range(0.05f, 0.96f)]
+        [Increment(0.01f)]
+        [DefaultValue(0.585f)]
+        public float Extra4X;
+
+        [Range(0.08f, 0.94f)]
+        [Increment(0.01f)]
+        [DefaultValue(0.755f)]
+        public float Extra4Y;
+
+        // --- On-Screen Quick Dock ---
+        [DefaultValue(true)]
+        public bool ShowQuickDock;
+
+        [Range(0.10f, 0.90f)]
+        [Increment(0.02f)]
+        [DefaultValue(0.50f)]
+        public float QuickDockX;
+
+        [Range(0.01f, 0.25f)]
+        [Increment(0.01f)]
+        [DefaultValue(0.025f)]
+        public float QuickDockY;
+
+        // --- Live Input HUD ---
+        [DefaultValue(false)]
         public bool ShowLiveHud;
 
         [DefaultValue(true)]
@@ -165,6 +305,7 @@ namespace UniversalKbmBridge.Config
         public override void OnChanged()
         {
             LiveInputHud.Visible = ShowLiveHud;
+            ProfileManager.Refresh(this);
         }
     }
 }
