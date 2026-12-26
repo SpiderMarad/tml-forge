@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.ComponentModel;
 using Terraria.ModLoader.Config;
 using UniversalKbmBridge.Core;
@@ -54,6 +55,12 @@ namespace UniversalKbmBridge.Config
         [DefaultValue(false)]
         public bool ToggleCrouch;
 
+        // --- Custom Buttons (Add, Rename, Resize, Keybind in EDIT mode or here) ---
+        [DefaultValue(false)]
+        public bool CustomButtonsSeeded;
+
+        public List<CustomTouchButton> CustomButtons = new List<CustomTouchButton>();
+
         // --- Built-In Left WASD Touch Joystick & INV Button ---
         [DefaultValue(true)]
         public bool EnableVirtualJoystick;
@@ -71,7 +78,7 @@ namespace UniversalKbmBridge.Config
         [DefaultValue(0.765f)]
         public float JoystickY;
 
-        [Range(0.08f, 0.22f)]
+        [Range(0.07f, 0.24f)]
         [Increment(0.005f)]
         [DefaultValue(0.130f)]
         public float JoystickRadiusScale;
@@ -93,6 +100,11 @@ namespace UniversalKbmBridge.Config
         [Increment(0.01f)]
         [DefaultValue(0.545f)]
         public float InventoryY;
+
+        [Range(0.50f, 2.20f)]
+        [Increment(0.05f)]
+        [DefaultValue(1.0f)]
+        public float InventoryScale;
 
         // --- Touch Look & Deadzones ---
         [Range(0.05f, 2.0f)]
@@ -152,7 +164,7 @@ namespace UniversalKbmBridge.Config
         [DefaultValue(0.16f)]
         public float GamepadDeadzone;
 
-        // --- Core Virtual Touch Buttons ---
+        // --- Core Virtual Touch Buttons (with Individual Resize Scales) ---
         [DefaultValue(true)]
         public bool ShowVirtualButtons;
 
@@ -160,7 +172,7 @@ namespace UniversalKbmBridge.Config
         public bool VirtualButtonsOnlyInLockMode;
 
         [DefaultValue(true)]
-        public bool ShowExtraButtonsOutsideLock;
+        public bool ShowCustomButtonsOutsideLock;
 
         [Range(0.0f, 1.0f)]
         [Increment(0.05f)]
@@ -182,6 +194,11 @@ namespace UniversalKbmBridge.Config
         [DefaultValue(0.775f)]
         public float LeftClickY;
 
+        [Range(0.50f, 2.20f)]
+        [Increment(0.05f)]
+        [DefaultValue(1.0f)]
+        public float LeftClickScale;
+
         [Range(0.05f, 0.96f)]
         [Increment(0.01f)]
         [DefaultValue(0.795f)]
@@ -192,6 +209,11 @@ namespace UniversalKbmBridge.Config
         [DefaultValue(0.895f)]
         public float RightClickY;
 
+        [Range(0.50f, 2.20f)]
+        [Increment(0.05f)]
+        [DefaultValue(1.0f)]
+        public float RightClickScale;
+
         [Range(0.05f, 0.96f)]
         [Increment(0.01f)]
         [DefaultValue(0.935f)]
@@ -201,6 +223,11 @@ namespace UniversalKbmBridge.Config
         [Increment(0.01f)]
         [DefaultValue(0.565f)]
         public float JumpY;
+
+        [Range(0.50f, 2.20f)]
+        [Increment(0.05f)]
+        [DefaultValue(1.0f)]
+        public float JumpScale;
 
         [DefaultValue(true)]
         public bool EnableCrouchButton;
@@ -215,94 +242,10 @@ namespace UniversalKbmBridge.Config
         [DefaultValue(0.915f)]
         public float CrouchY;
 
-        // --- Custom Extra Touch Buttons (Slots 1..4) ---
-        [DefaultValue(true)]
-        public bool Extra1Enabled;
-
-        [DefaultValue("E")]
-        public string Extra1Label;
-
-        [DefaultValue("E")]
-        public string Extra1Key;
-
-        [DefaultValue(false)]
-        public bool Extra1Toggle;
-
-        [Range(0.05f, 0.96f)]
-        [Increment(0.01f)]
-        [DefaultValue(0.795f)]
-        public float Extra1X;
-
-        [Range(0.08f, 0.94f)]
-        [Increment(0.01f)]
-        [DefaultValue(0.720f)]
-        public float Extra1Y;
-
-        [DefaultValue(true)]
-        public bool Extra2Enabled;
-
-        [DefaultValue("SHFT")]
-        public string Extra2Label;
-
-        [DefaultValue("LeftShift")]
-        public string Extra2Key;
-
-        [DefaultValue(true)]
-        public bool Extra2Toggle;
-
-        [Range(0.05f, 0.96f)]
-        [Increment(0.01f)]
-        [DefaultValue(0.685f)]
-        public float Extra2X;
-
-        [Range(0.08f, 0.94f)]
-        [Increment(0.01f)]
-        [DefaultValue(0.755f)]
-        public float Extra2Y;
-
-        [DefaultValue(false)]
-        public bool Extra3Enabled;
-
-        [DefaultValue("R")]
-        public string Extra3Label;
-
-        [DefaultValue("R")]
-        public string Extra3Key;
-
-        [DefaultValue(false)]
-        public bool Extra3Toggle;
-
-        [Range(0.05f, 0.96f)]
-        [Increment(0.01f)]
-        [DefaultValue(0.585f)]
-        public float Extra3X;
-
-        [Range(0.08f, 0.94f)]
-        [Increment(0.01f)]
-        [DefaultValue(0.915f)]
-        public float Extra3Y;
-
-        [DefaultValue(false)]
-        public bool Extra4Enabled;
-
-        [DefaultValue("F")]
-        public string Extra4Label;
-
-        [DefaultValue("F")]
-        public string Extra4Key;
-
-        [DefaultValue(false)]
-        public bool Extra4Toggle;
-
-        [Range(0.05f, 0.96f)]
-        [Increment(0.01f)]
-        [DefaultValue(0.585f)]
-        public float Extra4X;
-
-        [Range(0.08f, 0.94f)]
-        [Increment(0.01f)]
-        [DefaultValue(0.755f)]
-        public float Extra4Y;
+        [Range(0.50f, 2.20f)]
+        [Increment(0.05f)]
+        [DefaultValue(1.0f)]
+        public float CrouchScale;
 
         // --- On-Screen Quick Dock ---
         [DefaultValue(true)]
@@ -348,8 +291,25 @@ namespace UniversalKbmBridge.Config
         [DefaultValue(0.02f)]
         public float HudPositionY;
 
+        public void EnsureCustomButtonsSeeded()
+        {
+            if (CustomButtons == null)
+                CustomButtons = new List<CustomTouchButton>();
+
+            if (!CustomButtonsSeeded)
+            {
+                if (CustomButtons.Count == 0)
+                {
+                    CustomButtons.Add(new CustomTouchButton("E", "E", false, 0.795f, 0.720f, 1.0f, 0));
+                    CustomButtons.Add(new CustomTouchButton("SHFT", "LeftShift", true, 0.685f, 0.755f, 1.0f, 1));
+                }
+                CustomButtonsSeeded = true;
+            }
+        }
+
         public override void OnChanged()
         {
+            EnsureCustomButtonsSeeded();
             LiveInputHud.Visible = ShowLiveHud;
             ProfileManager.Refresh(this);
         }
