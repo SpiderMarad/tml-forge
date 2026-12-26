@@ -334,18 +334,7 @@ namespace UniversalKbmBridge.Core
                     }
                 }
 
-                object rawTouchObj;
-                LauncherOverlaySuppressor.BeginTouchReadBypass();
-                try
-                {
-                    rawTouchObj = _touchGetState.Invoke(null, null);
-                }
-                finally
-                {
-                    LauncherOverlaySuppressor.EndTouchReadBypass();
-                }
-
-                if (rawTouchObj is IEnumerable touches)
+                if (_touchGetState.Invoke(null, null) is IEnumerable touches)
                 {
                     var sb = new StringBuilder();
                     int count = 0;
