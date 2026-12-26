@@ -31,9 +31,6 @@ namespace UniversalKbmBridge.Config
         [DefaultValue(true)]
         public bool AutoHideLauncherOverlay;
 
-        [DefaultValue(true)]
-        public bool LockPcHudOnTouch;
-
         [DefaultValue(false)]
         public bool AutoHideOnlyInLockMode;
 
