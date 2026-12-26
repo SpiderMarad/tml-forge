@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Input;
 using Terraria;
 using Terraria.ModLoader;
 using Terraria.UI;
@@ -23,11 +22,6 @@ namespace UniversalKbmBridge
             RawInputCollector.Load(Logger);
         }
 
-        public override void PostSetupContent()
-        {
-            ProfileManager.Refresh(ModContent.GetInstance<BridgeConfig>());
-        }
-
         public override void Unload()
         {
             InputRouter.Reset();
@@ -40,11 +34,6 @@ namespace UniversalKbmBridge
 
     public class BridgeRuntimeSystem : ModSystem
     {
-        public override void OnWorldLoad()
-        {
-            ProfileManager.Refresh(ModContent.GetInstance<BridgeConfig>());
-        }
-
         public override void PostUpdateInput()
         {
             if (UniversalKbmBridge.ToggleHudKey?.JustPressed == true)
@@ -94,8 +83,8 @@ namespace UniversalKbmBridge
     {
         public override CommandType Type => CommandType.Chat;
         public override string Command => "kbm";
-        public override string Usage => "/kbm [on|off|edit|reset|unlock|hud|dock|clear|key <1-4> <Key|off>|profile <auto|3d|2d>]";
-        public override string Description => "Control Universal KB/M Bridge v0.3.0 (edit touch buttons, bind extra keys, profiles, HUD).";
+        public override string Usage => "/kbm [on|off|edit|reset|unlock|hud|clear]";
+        public override string Description => "Control Universal KB/M Bridge (toggle bridge, edit touch buttons, unlock cursor, toggle HUD).";
 
         public override void Action(CommandCaller caller, string input, string[] args)
         {
@@ -118,9 +107,7 @@ namespace UniversalKbmBridge
 
                 case "edit":
                     InputRouter.LayoutEditMode = !InputRouter.LayoutEditMode;
-                    if (!InputRouter.LayoutEditMode && cfg != null)
-                        InputRouter.SaveConfigNow(cfg);
-                    Main.NewText($"Universal KB/M Bridge Layout Edit: {(InputRouter.LayoutEditMode ? "ON (drag any button)" : "OFF (saved)")}", new Color(250, 204, 21));
+                    Main.NewText($"Universal KB/M Bridge Layout Edit: {(InputRouter.LayoutEditMode ? "ON (drag LMB/RMB/JMP/CTRL)" : "OFF (saved)")}", new Color(250, 204, 21));
                     break;
 
                 case "reset":
@@ -138,110 +125,15 @@ namespace UniversalKbmBridge
                     Main.NewText($"Universal KB/M Bridge HUD: {(LiveInputHud.Visible ? "ON" : "OFF")}", new Color(56, 189, 248));
                     break;
 
-                case "dock":
-                    if (cfg != null)
-                    {
-                        cfg.ShowQuickDock = !cfg.ShowQuickDock;
-                        InputRouter.SaveConfigNow(cfg);
-                        Main.NewText($"Universal KB/M Bridge Quick Dock: {(cfg.ShowQuickDock ? "ON" : "OFF")}", new Color(56, 189, 248));
-                    }
-                    break;
-
                 case "clear":
                     RawInputCollector.ClearEventLog();
                     Main.NewText("Universal KB/M Bridge: Event log cleared.", new Color(56, 189, 248));
                     break;
 
-                case "profile":
-                    HandleProfileCommand(cfg, args);
-                    break;
-
-                case "key":
-                    HandleExtraKeyCommand(cfg, args);
-                    break;
-
                 default:
-                    Main.NewText($"Universal KB/M Bridge v0.3.0 | Mode={VirtualKbmEmitter.State.Mode} | Profile={ProfileManager.ActiveProfileName} | Lock={VirtualKbmEmitter.IsLockLatched}", new Color(56, 189, 248));
-                    Main.NewText("Commands: /kbm [edit|hud|dock|unlock|reset|key <1-4> <Key|off>|profile <auto|3d|2d>]", new Color(148, 163, 184));
+                    Main.NewText($"Universal KB/M Bridge v0.2.1 | Mode={VirtualKbmEmitter.State.Mode} | LockLatched={VirtualKbmEmitter.IsLockLatched} | Use: /kbm [on|off|edit|reset|unlock|hud|clear]", new Color(56, 189, 248));
                     break;
             }
-        }
-
-        private static void HandleProfileCommand(BridgeConfig cfg, string[] args)
-        {
-            if (cfg == null || args.Length < 2)
-            {
-                Main.NewText($"Active Profile: {ProfileManager.ActiveProfileName} — Use /kbm profile [auto|3d|2d]", new Color(56, 189, 248));
-                return;
-            }
-
-            string p = args[1].Trim().ToLowerInvariant();
-            cfg.ProfileMode = p switch
-            {
-                "3d" or "fps" => BridgeProfileMode.ThreeDFpsLock,
-                "2d" or "universal" => BridgeProfileMode.TwoDUniversal,
-                _ => BridgeProfileMode.Auto
-            };
-            ProfileManager.Refresh(cfg);
-            InputRouter.SaveConfigNow(cfg);
-            Main.NewText($"Universal KB/M Bridge Profile -> {ProfileManager.ActiveProfileName}", new Color(110, 231, 183));
-        }
-
-        private static void HandleExtraKeyCommand(BridgeConfig cfg, string[] args)
-        {
-            if (cfg == null || args.Length < 3 || !int.TryParse(args[1], out int slot) || slot < 1 || slot > 4)
-            {
-                Main.NewText("Usage: /kbm key <1-4> <KeyName|off> [toggle|hold] (e.g. /kbm key 3 R)", new Color(250, 204, 21));
-                return;
-            }
-
-            string keyArg = args[2].Trim();
-            bool disable = keyArg.Equals("off", System.StringComparison.OrdinalIgnoreCase);
-
-            if (!disable && !ProfileManager.TryParseKey(keyArg, out Keys parsed))
-            {
-                Main.NewText($"Unknown key '{keyArg}'. Try: E, R, F, Q, G, Tab, Shift, Ctrl, Alt, 1-9, F1-F12.", new Color(248, 113, 113));
-                return;
-            }
-
-            bool? toggleOpt = null;
-            if (args.Length >= 4)
-            {
-                string modeArg = args[3].Trim().ToLowerInvariant();
-                if (modeArg == "toggle") toggleOpt = true;
-                else if (modeArg == "hold") toggleOpt = false;
-            }
-
-            string label = keyArg.Length > 4 ? keyArg.Substring(0, 4).ToUpperInvariant() : keyArg.ToUpperInvariant();
-            switch (slot)
-            {
-                case 1:
-                    cfg.Extra1Enabled = !disable;
-                    if (!disable) { cfg.Extra1Key = keyArg; cfg.Extra1Label = label; }
-                    if (toggleOpt.HasValue) cfg.Extra1Toggle = toggleOpt.Value;
-                    break;
-                case 2:
-                    cfg.Extra2Enabled = !disable;
-                    if (!disable) { cfg.Extra2Key = keyArg; cfg.Extra2Label = label; }
-                    if (toggleOpt.HasValue) cfg.Extra2Toggle = toggleOpt.Value;
-                    break;
-                case 3:
-                    cfg.Extra3Enabled = !disable;
-                    if (!disable) { cfg.Extra3Key = keyArg; cfg.Extra3Label = label; }
-                    if (toggleOpt.HasValue) cfg.Extra3Toggle = toggleOpt.Value;
-                    break;
-                case 4:
-                    cfg.Extra4Enabled = !disable;
-                    if (!disable) { cfg.Extra4Key = keyArg; cfg.Extra4Label = label; }
-                    if (toggleOpt.HasValue) cfg.Extra4Toggle = toggleOpt.Value;
-                    break;
-            }
-
-            InputRouter.SaveConfigNow(cfg);
-            Main.NewText(disable
-                ? $"Universal KB/M Bridge: Extra button #{slot} disabled."
-                : $"Universal KB/M Bridge: Extra button #{slot} bound to '{keyArg}' ({(toggleOpt == true ? "toggle" : "hold/current")}).",
-                new Color(110, 231, 183));
         }
     }
 
