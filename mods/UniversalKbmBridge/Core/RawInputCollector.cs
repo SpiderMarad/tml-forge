@@ -1,0 +1,444 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Reflection;
+using System.Text;
+using log4net;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Input;
+using Terraria;
+using Terraria.GameInput;
+
+namespace UniversalKbmBridge.Core
+{
+    public static class RawInputCollector
+    {
+        private const int MaxLogEntries = 7;
+
+        public static RawInputSnapshot Current { get; private set; } = new RawInputSnapshot();
+        public static IReadOnlyList<InputEventEntry> EventLog => _eventLog;
+
+        private static readonly List<InputEventEntry> _eventLog = new List<InputEventEntry>(MaxLogEntries + 1);
+
+        // Previous-frame edge tracking
+        private static bool _hasPrev;
+        private static int _prevMouseX;
+        private static int _prevMouseY;
+        private static bool _prevMouseL;
+        private static bool _prevMouseR;
+        private static bool _prevUsingGamepad;
+        private static bool _prevTrigJump;
+        private static bool _prevTrigUse;
+        private static int _prevTouchCount;
+        private static string _prevGpButtons = "none";
+
+        // Read-only probe from ModPlayer.SetControls
+        private static bool _ctrlUp;
+        private static bool _ctrlDown;
+        private static bool _ctrlLeft;
+        private static bool _ctrlRight;
+        private static bool _ctrlJump;
+        private static bool _ctrlUseItem;
+        private static bool _ctrlUseTile;
+        private static bool _ctrlHook;
+        private static bool _ctrlMount;
+
+        // Reflection cache for optional FNA TouchPanel
+        private static bool _touchProbed;
+        private static bool _touchAvailable;
+        private static MethodInfo _touchGetState;
+        private static MethodInfo _touchGetCaps;
+        private static PropertyInfo _capsConnectedProp;
+        private static PropertyInfo _capsMaxCountProp;
+        private static PropertyInfo _locIdProp;
+        private static PropertyInfo _locPosProp;
+        private static PropertyInfo _locStateProp;
+
+        public static void Load(ILog logger)
+        {
+            ProbeTouchPanel(logger);
+        }
+
+        public static void Unload()
+        {
+            Reset();
+        }
+
+        public static void Reset()
+        {
+            _hasPrev = false;
+            _prevGpButtons = "none";
+            _ctrlUp = _ctrlDown = _ctrlLeft = _ctrlRight = _ctrlJump = _ctrlUseItem = _ctrlUseTile = _ctrlHook = _ctrlMount = false;
+            _eventLog.Clear();
+            Current = new RawInputSnapshot();
+        }
+
+        public static void ClearEventLog()
+        {
+            _eventLog.Clear();
+        }
+
+        public static void PushExternalEvent(long timestamp, string message, Color color)
+        {
+            PushEvent(timestamp, message, color);
+        }
+
+        public static void RecordPlayerControls(Player player)
+        {
+            if (player == null)
+                return;
+
+            _ctrlUp = player.controlUp;
+            _ctrlDown = player.controlDown;
+            _ctrlLeft = player.controlLeft;
+            _ctrlRight = player.controlRight;
+            _ctrlJump = player.controlJump;
+            _ctrlUseItem = player.controlUseItem;
+            _ctrlUseTile = player.controlUseTile;
+            _ctrlHook = player.controlHook;
+            _ctrlMount = player.controlMount;
+        }
+
+        public static bool IsUiOpen()
+        {
+            return Main.gameMenu
+                || Main.playerInventory
+                || Main.ingameOptionsWindow
+                || Main.InGameUI?.IsVisible == true
+                || Main.drawingPlayerChat
+                || Main.editSign
+                || Main.editChest
+                || Main.mapFullscreen
+                || PlayerInput.WritingText;
+        }
+
+        public static RawInputSnapshot CaptureFrame()
+        {
+            long now = Stopwatch.GetTimestamp();
+            int backW = Math.Max(1, Main.instance?.GraphicsDevice?.PresentationParameters?.BackBufferWidth ?? Main.screenWidth);
+            int backH = Math.Max(1, Main.instance?.GraphicsDevice?.PresentationParameters?.BackBufferHeight ?? Main.screenHeight);
+
+            var snap = new RawInputSnapshot
+            {
+                TimestampTicks = now,
+                GameTick = Main.GameUpdateCount,
+                UiOpen = IsUiOpen(),
+                ScreenW = Main.screenWidth,
+                ScreenH = Main.screenHeight,
+                RealScreenW = PlayerInput.RealScreenWidth,
+                RealScreenH = PlayerInput.RealScreenHeight,
+                BackBufferW = backW,
+                BackBufferH = backH,
+                UsingGamepad = PlayerInput.UsingGamepad,
+                UsingGamepadUI = PlayerInput.UsingGamepadUI,
+                LockLatched = VirtualKbmEmitter.IsLockLatched,
+                LockCenterX = VirtualKbmEmitter.LockCenterX,
+                LockCenterY = VirtualKbmEmitter.LockCenterY,
+                SetPosCallsPerSec = VirtualKbmEmitter.SetPosCallsPerSec,
+            };
+
+            // 1. Strictly unhooked raw Mouse
+            MouseState ms = VirtualKbmEmitter.ReadRawMouse();
+            snap.MouseX = ms.X;
+            snap.MouseY = ms.Y;
+            snap.ScrollWheel = ms.ScrollWheelValue;
+            snap.MouseLeft = ms.LeftButton == ButtonState.Pressed;
+            snap.MouseRight = ms.RightButton == ButtonState.Pressed;
+            snap.MouseMiddle = ms.MiddleButton == ButtonState.Pressed;
+
+            if (_hasPrev)
+            {
+                snap.MouseDx = ms.X - _prevMouseX;
+                snap.MouseDy = ms.Y - _prevMouseY;
+            }
+
+            // 2. Strictly unhooked raw Keyboard
+            Keys[] keys = VirtualKbmEmitter.ReadRawKeyboard().GetPressedKeys();
+            snap.PressedKeysSummary = FormatKeys(keys);
+
+            // 3. Physical / virtual GamePad (slots 0..3)
+            CaptureGamePad(snap);
+
+            // 4. Native multi-touch via reflection TouchPanel
+            CaptureTouchPanel(snap, backW, backH);
+
+            // 5. Terraria Triggers & ModPlayer controls (telemetry only, never fed back into router)
+            TriggersSet cur = PlayerInput.Triggers.Current;
+            snap.TriggersSummary = BuildTriggersSummary(cur);
+            snap.PlayerControlsSummary = BuildPlayerControlsSummary();
+
+            // 6. Rolling edge-triggered event log
+            if (_hasPrev)
+            {
+                int halfW = Math.Max(1, backW / 2);
+                string side = snap.MouseX < halfW ? "L" : "R";
+
+                if (snap.MouseLeft != _prevMouseL)
+                    PushEvent(now, $"RawMouseL {(snap.MouseLeft ? "DN" : "UP")} ({snap.MouseX},{snap.MouseY}) [{side}]",
+                        snap.MouseLeft ? new Color(110, 231, 183) : new Color(148, 163, 184));
+
+                if (snap.MouseRight != _prevMouseR)
+                    PushEvent(now, $"RawMouseR {(snap.MouseRight ? "DN" : "UP")} ({snap.MouseX},{snap.MouseY}) [{side}]",
+                        snap.MouseRight ? new Color(110, 231, 183) : new Color(148, 163, 184));
+
+                if (snap.UsingGamepad != _prevUsingGamepad)
+                    PushEvent(now, $"Mode -> {(snap.UsingGamepad ? "Gamepad/Touch" : "PC Mouse")}", new Color(250, 204, 21));
+
+                if (cur.Jump != _prevTrigJump)
+                    PushEvent(now, $"Trig:Jump {(cur.Jump ? "DN" : "UP")}", new Color(56, 189, 248));
+
+                if (cur.MouseLeft != _prevTrigUse)
+                    PushEvent(now, $"Trig:ML {(cur.MouseLeft ? "DN" : "UP")}", new Color(56, 189, 248));
+
+                if (snap.TouchCount != _prevTouchCount && snap.TouchCount > 0)
+                    PushEvent(now, $"Touch({snap.TouchCount}): {snap.TouchSummary}", new Color(244, 114, 182));
+
+                if (snap.GamePadButtonsSummary != _prevGpButtons && snap.GamePadButtonsSummary != "none")
+                    PushEvent(now, $"GP[{snap.ActiveGamePadSlot}]: {snap.GamePadButtonsSummary}", new Color(253, 224, 71));
+            }
+
+            _hasPrev = true;
+            _prevMouseX = snap.MouseX;
+            _prevMouseY = snap.MouseY;
+            _prevMouseL = snap.MouseLeft;
+            _prevMouseR = snap.MouseRight;
+            _prevUsingGamepad = snap.UsingGamepad;
+            _prevTrigJump = cur.Jump;
+            _prevTrigUse = cur.MouseLeft;
+            _prevTouchCount = snap.TouchCount;
+            _prevGpButtons = snap.GamePadButtonsSummary;
+
+            Current = snap;
+            return snap;
+        }
+
+        private static void CaptureGamePad(RawInputSnapshot snap)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                try
+                {
+                    GamePadState gp = GamePad.GetState((PlayerIndex)i);
+                    if (!gp.IsConnected)
+                        continue;
+
+                    snap.GamePadConnected = true;
+                    snap.ActiveGamePadSlot = i;
+                    snap.LeftStick = gp.ThumbSticks.Left;
+                    snap.RightStick = gp.ThumbSticks.Right;
+                    snap.LeftTrigger = gp.Triggers.Left;
+                    snap.RightTrigger = gp.Triggers.Right;
+
+                    snap.GpA = gp.Buttons.A == ButtonState.Pressed;
+                    snap.GpB = gp.Buttons.B == ButtonState.Pressed;
+                    snap.GpX = gp.Buttons.X == ButtonState.Pressed;
+                    snap.GpY = gp.Buttons.Y == ButtonState.Pressed;
+                    snap.GpLB = gp.Buttons.LeftShoulder == ButtonState.Pressed;
+                    snap.GpRB = gp.Buttons.RightShoulder == ButtonState.Pressed;
+                    snap.GpDUp = gp.DPad.Up == ButtonState.Pressed;
+                    snap.GpDDown = gp.DPad.Down == ButtonState.Pressed;
+                    snap.GpDLeft = gp.DPad.Left == ButtonState.Pressed;
+                    snap.GpDRight = gp.DPad.Right == ButtonState.Pressed;
+
+                    var sb = new StringBuilder();
+                    void Add(bool cond, string label)
+                    {
+                        if (!cond) return;
+                        if (sb.Length > 0) sb.Append(',');
+                        sb.Append(label);
+                    }
+
+                    Add(snap.GpA, "A");
+                    Add(snap.GpB, "B");
+                    Add(snap.GpX, "X");
+                    Add(snap.GpY, "Y");
+                    Add(snap.GpLB, "LB");
+                    Add(snap.GpRB, "RB");
+                    Add(gp.Buttons.LeftStick == ButtonState.Pressed, "L3");
+                    Add(gp.Buttons.RightStick == ButtonState.Pressed, "R3");
+                    Add(gp.Buttons.Start == ButtonState.Pressed, "Start");
+                    Add(gp.Buttons.Back == ButtonState.Pressed, "Back");
+                    Add(snap.GpDUp, "DUp");
+                    Add(snap.GpDDown, "DDown");
+                    Add(snap.GpDLeft, "DLeft");
+                    Add(snap.GpDRight, "DRight");
+
+                    snap.GamePadButtonsSummary = sb.Length > 0 ? sb.ToString() : "none";
+                    return;
+                }
+                catch
+                {
+                    // Ignore unavailable controller slot
+                }
+            }
+        }
+
+        private static void ProbeTouchPanel(ILog logger)
+        {
+            if (_touchProbed)
+                return;
+
+            _touchProbed = true;
+            try
+            {
+                Type tpType = typeof(Mouse).Assembly.GetType("Microsoft.Xna.Framework.Input.Touch.TouchPanel");
+                if (tpType == null)
+                    return;
+
+                _touchGetState = tpType.GetMethod("GetState", BindingFlags.Public | BindingFlags.Static, null, Type.EmptyTypes, null);
+                _touchGetCaps = tpType.GetMethod("GetCapabilities", BindingFlags.Public | BindingFlags.Static, null, Type.EmptyTypes, null);
+
+                Type capsType = typeof(Mouse).Assembly.GetType("Microsoft.Xna.Framework.Input.Touch.TouchPanelCapabilities");
+                if (capsType != null)
+                {
+                    _capsConnectedProp = capsType.GetProperty("IsConnected");
+                    _capsMaxCountProp = capsType.GetProperty("MaximumTouchCount");
+                }
+
+                Type locType = typeof(Mouse).Assembly.GetType("Microsoft.Xna.Framework.Input.Touch.TouchLocation");
+                if (locType != null)
+                {
+                    _locIdProp = locType.GetProperty("Id");
+                    _locPosProp = locType.GetProperty("Position");
+                    _locStateProp = locType.GetProperty("State");
+                }
+
+                _touchAvailable = _touchGetState != null && _locPosProp != null;
+                logger?.Info($"UniversalKbmBridge: FNA TouchPanel available = {_touchAvailable}");
+            }
+            catch
+            {
+                _touchAvailable = false;
+            }
+        }
+
+        private static void CaptureTouchPanel(RawInputSnapshot snap, int backW, int backH)
+        {
+            snap.TouchApiAvailable = _touchAvailable;
+            if (!_touchAvailable)
+            {
+                snap.TouchSummary = "API n/a";
+                return;
+            }
+
+            try
+            {
+                if (_touchGetCaps != null)
+                {
+                    object caps = _touchGetCaps.Invoke(null, null);
+                    if (caps != null)
+                    {
+                        snap.TouchConnected = _capsConnectedProp != null && (bool)(_capsConnectedProp.GetValue(caps) ?? false);
+                        snap.TouchMaxPoints = _capsMaxCountProp != null ? (int)(_capsMaxCountProp.GetValue(caps) ?? 0) : 0;
+                    }
+                }
+
+                if (_touchGetState.Invoke(null, null) is IEnumerable touches)
+                {
+                    var sb = new StringBuilder();
+                    int count = 0;
+                    foreach (object loc in touches)
+                    {
+                        if (loc == null) continue;
+                        Vector2 pos = _locPosProp != null ? (Vector2)(_locPosProp.GetValue(loc) ?? Vector2.Zero) : Vector2.Zero;
+                        if (pos.X < -50f || pos.Y < -50f)
+                            continue;
+
+                        count++;
+                        int id = _locIdProp != null ? (int)(_locIdProp.GetValue(loc) ?? 0) : count;
+                        string st = _locStateProp?.GetValue(loc)?.ToString() ?? "?";
+                        float nx = Math.Clamp(pos.X / backW, 0f, 1f);
+                        float ny = Math.Clamp(pos.Y / backH, 0f, 1f);
+
+                        snap.Touches.Add(new TouchFinger(id, pos.X, pos.Y, nx, ny, st));
+
+                        if (count <= 3)
+                        {
+                            char stChar = st.Length > 0 ? st[0] : '?';
+                            if (sb.Length > 0) sb.Append(' ');
+                            sb.Append($"#{id}:{stChar}({(int)pos.X},{(int)pos.Y})");
+                        }
+                    }
+
+                    snap.TouchCount = count;
+                    snap.TouchSummary = count > 0 ? sb.ToString() : "none";
+                }
+            }
+            catch
+            {
+                snap.TouchSummary = "read err";
+            }
+        }
+
+        private static string FormatKeys(Keys[] keys)
+        {
+            if (keys == null || keys.Length == 0)
+                return "none";
+
+            var sb = new StringBuilder();
+            int limit = Math.Min(keys.Length, 6);
+            for (int i = 0; i < limit; i++)
+            {
+                if (i > 0) sb.Append(',');
+                sb.Append(keys[i]);
+            }
+            if (keys.Length > limit)
+                sb.Append($"+{keys.Length - limit}");
+            return sb.ToString();
+        }
+
+        private static string BuildTriggersSummary(TriggersSet cur)
+        {
+            var sb = new StringBuilder();
+            void Add(bool cond, string label)
+            {
+                if (!cond) return;
+                if (sb.Length > 0) sb.Append(',');
+                sb.Append(label);
+            }
+
+            Add(cur.Up, "Up");
+            Add(cur.Down, "Dn");
+            Add(cur.Left, "Lt");
+            Add(cur.Right, "Rt");
+            Add(cur.Jump, "Jump");
+            Add(cur.MouseLeft, "ML");
+            Add(cur.MouseRight, "MR");
+            Add(cur.Grapple, "Hook");
+            Add(cur.QuickMount, "Mount");
+            Add(cur.SmartCursor, "Smart");
+            Add(cur.SmartSelect, "AutoSel");
+            return sb.Length > 0 ? sb.ToString() : "none";
+        }
+
+        private static string BuildPlayerControlsSummary()
+        {
+            var sb = new StringBuilder();
+            void Add(bool cond, string label)
+            {
+                if (!cond) return;
+                if (sb.Length > 0) sb.Append(',');
+                sb.Append(label);
+            }
+
+            Add(_ctrlUp, "Up");
+            Add(_ctrlDown, "Dn");
+            Add(_ctrlLeft, "Lt");
+            Add(_ctrlRight, "Rt");
+            Add(_ctrlJump, "Jump");
+            Add(_ctrlUseItem, "Use");
+            Add(_ctrlUseTile, "Tile");
+            Add(_ctrlHook, "Hook");
+            Add(_ctrlMount, "Mount");
+            return sb.Length > 0 ? sb.ToString() : "none";
+        }
+
+        private static void PushEvent(long timestamp, string message, Color color)
+        {
+            _eventLog.Insert(0, new InputEventEntry(timestamp, message, color));
+            if (_eventLog.Count > MaxLogEntries)
+                _eventLog.RemoveAt(_eventLog.Count - 1);
+        }
+    }
+}

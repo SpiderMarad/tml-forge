@@ -1,0 +1,3 @@
+Universal KB/M Bridge (v0.4.0)
+Standalone touch & physical GamePad bridge for PC keyboard/mouse-only mods — no external control packs needed.
+v0.4.0 adds a built-in floating/fixed WASD touch joystick, an INV button, automatic hiding of tML Pocket Launcher's built-in touch overlay (with Quick Dock HIDE pill & /kbm probe), plus all v0.3.0 custom extra keys, profiles, and 120Hz latched mouse-lock.

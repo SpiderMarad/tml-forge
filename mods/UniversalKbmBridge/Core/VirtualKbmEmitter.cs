@@ -1,0 +1,531 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Reflection;
+using log4net;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Input;
+using Terraria;
+using Terraria.GameInput;
+using Terraria.ModLoader;
+using UniversalKbmBridge.Config;
+
+namespace UniversalKbmBridge.Core
+{
+    public static class VirtualKbmEmitter
+    {
+        [ThreadStatic]
+        private static bool _bypassHooks;
+
+        [ThreadStatic]
+        private static bool _inPump;
+
+        private static bool _hooksRegistered;
+        private static VirtualKbmState _state = new VirtualKbmState();
+
+        // Latched software mouse-lock state (NEVER times out while idle in 3D!)
+        private static bool _lockLatched;
+        private static long _lastSetPosTicks;
+        private static int _lockCenterX = 640;
+        private static int _lockCenterY = 360;
+        private static long _setPosWindowStartTicks;
+        private static int _setPosWindowCount;
+        private static int _setPosPerSec;
+
+        // Sub-pixel relative look accumulators (consumed ONLY when Mouse.SetPosition fires)
+        private static float _pendingLookX;
+        private static float _pendingLookY;
+        private static int _lastEmittedIntX;
+        private static int _lastEmittedIntY;
+        private static long _lastLookInputTicks;
+        private static int _virtualScrollOffset;
+
+        // One-way trigger assertion tracking (so releasing clears cleanly without breaking native keys)
+        private static bool _weAssertedJump;
+        private static bool _weAssertedW;
+        private static bool _weAssertedS;
+        private static bool _weAssertedA;
+        private static bool _weAssertedD;
+        private static bool _weAssertedMouseLeft;
+        private static bool _weAssertedMouseRight;
+
+        // 120Hz pump throttle (ensures TouchPanel is polled once per draw/update frame)
+        private static long _lastPumpTicks;
+
+        public static VirtualKbmState State => _state;
+        public static bool IsLockLatched => _lockLatched;
+        public static int LockCenterX => _lockCenterX;
+        public static int LockCenterY => _lockCenterY;
+
+        public static int SetPosCallsPerSec
+        {
+            get
+            {
+                if (_lastSetPosTicks <= 0)
+                    return 0;
+                double ageMs = (Stopwatch.GetTimestamp() - _lastSetPosTicks) * 1000.0 / Stopwatch.Frequency;
+                return ageMs < 1500.0 ? Math.Max(_setPosPerSec, _setPosWindowCount) : 0;
+            }
+        }
+
+        public static void ForceUnlock()
+        {
+            _lockLatched = false;
+            _pendingLookX = 0f;
+            _pendingLookY = 0f;
+            _lastEmittedIntX = 0;
+            _lastEmittedIntY = 0;
+        }
+
+        public static void ToggleManualLock()
+        {
+            if (_lockLatched)
+            {
+                ForceUnlock();
+                return;
+            }
+
+            int backW = Main.instance?.GraphicsDevice?.PresentationParameters?.BackBufferWidth ?? Main.screenWidth;
+            int backH = Main.instance?.GraphicsDevice?.PresentationParameters?.BackBufferHeight ?? Main.screenHeight;
+            _lockCenterX = Math.Max(1, backW / 2);
+            _lockCenterY = Math.Max(1, backH / 2);
+            _lockLatched = true;
+            _lastSetPosTicks = Stopwatch.GetTimestamp();
+        }
+
+        public static MouseState ReadRawMouse()
+        {
+            _bypassHooks = true;
+            try
+            {
+                return Mouse.GetState();
+            }
+            finally
+            {
+                _bypassHooks = false;
+            }
+        }
+
+        public static KeyboardState ReadRawKeyboard()
+        {
+            _bypassHooks = true;
+            try
+            {
+                return Keyboard.GetState();
+            }
+            finally
+            {
+                _bypassHooks = false;
+            }
+        }
+
+        public static void Load(ILog logger)
+        {
+            if (_hooksRegistered)
+                return;
+
+            try
+            {
+                MethodInfo setPosMethod = typeof(Mouse).GetMethod(
+                    nameof(Mouse.SetPosition),
+                    BindingFlags.Public | BindingFlags.Static,
+                    null,
+                    new[] { typeof(int), typeof(int) },
+                    null);
+
+                if (setPosMethod != null)
+                    MonoModHooks.Add(setPosMethod, new Action<Action<int, int>, int, int>(Hook_MouseSetPosition));
+
+                MethodInfo mouseGetState = typeof(Mouse).GetMethod(
+                    nameof(Mouse.GetState),
+                    BindingFlags.Public | BindingFlags.Static,
+                    null,
+                    Type.EmptyTypes,
+                    null);
+
+                if (mouseGetState != null)
+                    MonoModHooks.Add(mouseGetState, new Func<Func<MouseState>, MouseState>(Hook_MouseGetState));
+
+                MethodInfo kbGetState0 = typeof(Keyboard).GetMethod(
+                    nameof(Keyboard.GetState),
+                    BindingFlags.Public | BindingFlags.Static,
+                    null,
+                    Type.EmptyTypes,
+                    null);
+
+                if (kbGetState0 != null)
+                    MonoModHooks.Add(kbGetState0, new Func<Func<KeyboardState>, KeyboardState>(Hook_KeyboardGetState0));
+
+                MethodInfo kbGetState1 = typeof(Keyboard).GetMethod(
+                    nameof(Keyboard.GetState),
+                    BindingFlags.Public | BindingFlags.Static,
+                    null,
+                    new[] { typeof(PlayerIndex) },
+                    null);
+
+                if (kbGetState1 != null)
+                    MonoModHooks.Add(kbGetState1, new Func<Func<PlayerIndex, KeyboardState>, PlayerIndex, KeyboardState>(Hook_KeyboardGetState1));
+
+                _hooksRegistered = true;
+                logger?.Info("UniversalKbmBridge v0.4.0: Registered latched Mouse & Keyboard virtual emitter hooks.");
+            }
+            catch (Exception ex)
+            {
+                logger?.Error($"UniversalKbmBridge v0.4.0: Failed to register emitter hooks: {ex}");
+            }
+        }
+
+        public static void Unload()
+        {
+            _hooksRegistered = false;
+            Reset();
+        }
+
+        public static void Reset()
+        {
+            _state = new VirtualKbmState();
+            _lockLatched = false;
+            _lastSetPosTicks = 0;
+            _setPosWindowStartTicks = 0;
+            _setPosWindowCount = 0;
+            _setPosPerSec = 0;
+            _pendingLookX = 0f;
+            _pendingLookY = 0f;
+            _lastEmittedIntX = 0;
+            _lastEmittedIntY = 0;
+            _lastLookInputTicks = 0;
+            _virtualScrollOffset = 0;
+            _weAssertedJump = _weAssertedW = _weAssertedS = _weAssertedA = _weAssertedD = false;
+            _weAssertedMouseLeft = _weAssertedMouseRight = false;
+            _lastPumpTicks = 0;
+        }
+
+        public static void PumpPipeline(bool force)
+        {
+            if (_inPump)
+                return;
+
+            long now = Stopwatch.GetTimestamp();
+            if (!force && _lastPumpTicks > 0)
+            {
+                double elapsedMs = (now - _lastPumpTicks) * 1000.0 / Stopwatch.Frequency;
+                if (elapsedMs < 4.0)
+                    return;
+            }
+
+            _inPump = true;
+            try
+            {
+                _lastPumpTicks = now;
+
+                // Release cursor-lock latch cleanly whenever any game UI / menu opens
+                if (RawInputCollector.IsUiOpen())
+                    _lockLatched = false;
+
+                // 1. Capture strictly unhooked raw hardware inputs
+                RawInputSnapshot snapshot = RawInputCollector.CaptureFrame();
+
+                // 2. Route TouchPanel + GamePad into clean virtual KB/M state
+                var cfg = ModContent.GetInstance<BridgeConfig>();
+                VirtualKbmState virtualState = InputRouter.Route(snapshot);
+
+                // 3. Publish virtual KB/M state & update launcher overlay auto-hide
+                UpdateState(virtualState, cfg);
+                ApplyTerrariaTriggers();
+                LauncherOverlaySuppressor.UpdateSuppressionState(cfg, snapshot, virtualState);
+            }
+            catch
+            {
+                // Keep game loop safe
+            }
+            finally
+            {
+                _inPump = false;
+            }
+        }
+
+        public static void UpdateState(VirtualKbmState nextState, BridgeConfig cfg)
+        {
+            _state = nextState ?? new VirtualKbmState();
+            long now = Stopwatch.GetTimestamp();
+
+            if (_state.ScrollDeltaStep != 0)
+                _virtualScrollOffset += _state.ScrollDeltaStep * 120;
+
+            if (_state.Mode != BridgeMode.RelativeLock || cfg == null || !cfg.EnableBridge)
+            {
+                _pendingLookX = 0f;
+                _pendingLookY = 0f;
+                _lastEmittedIntX = 0;
+                _lastEmittedIntY = 0;
+                return;
+            }
+
+            float maxTurn = Math.Max(4f, cfg.MaxTurnPixelsPerFrame);
+            if (_state.LookDeltaX != 0f || _state.LookDeltaY != 0f)
+            {
+                _pendingLookX = Math.Clamp(_pendingLookX + _state.LookDeltaX, -maxTurn, maxTurn);
+                _pendingLookY = Math.Clamp(_pendingLookY + _state.LookDeltaY, -maxTurn, maxTurn);
+                _lastLookInputTicks = now;
+            }
+            else if (_lastLookInputTicks > 0)
+            {
+                double idleMs = (now - _lastLookInputTicks) * 1000.0 / Stopwatch.Frequency;
+                if (idleMs > 180.0)
+                {
+                    _pendingLookX = 0f;
+                    _pendingLookY = 0f;
+                    _lastEmittedIntX = 0;
+                    _lastEmittedIntY = 0;
+                }
+            }
+        }
+
+        public static void ApplyTerrariaTriggers()
+        {
+            var cfg = ModContent.GetInstance<BridgeConfig>();
+            if (cfg == null || !cfg.EnableBridge || _state == null)
+            {
+                ClearAssertedTriggers();
+                return;
+            }
+
+            if (_state.Mode == BridgeMode.MenuUi)
+            {
+                ClearAssertedTriggers();
+                return;
+            }
+
+            TriggersSet cur = PlayerInput.Triggers.Current;
+            SyncTrigger(ref _weAssertedJump, _state.KeySpace, v => cur.Jump = v);
+            SyncTrigger(ref _weAssertedW, _state.KeyW, v => cur.Up = v);
+            SyncTrigger(ref _weAssertedS, _state.KeyS, v => cur.Down = v);
+            SyncTrigger(ref _weAssertedA, _state.KeyA, v => cur.Left = v);
+            SyncTrigger(ref _weAssertedD, _state.KeyD, v => cur.Right = v);
+
+            // In 2D standalone mode, also assert LMB/RMB virtual buttons onto Terraria Triggers cleanly
+            bool assert2DClicks = _state.Mode != BridgeMode.RelativeLock;
+            SyncTrigger(ref _weAssertedMouseLeft, assert2DClicks && _state.BtnLeftActive, v => cur.MouseLeft = v);
+            SyncTrigger(ref _weAssertedMouseRight, assert2DClicks && _state.BtnRightActive, v => cur.MouseRight = v);
+        }
+
+        private static void SyncTrigger(ref bool weAsserted, bool desired, Action<bool> setter)
+        {
+            if (desired)
+            {
+                setter(true);
+                weAsserted = true;
+            }
+            else if (weAsserted)
+            {
+                setter(false);
+                weAsserted = false;
+            }
+        }
+
+        private static void ClearAssertedTriggers()
+        {
+            TriggersSet cur = PlayerInput.Triggers.Current;
+            if (_weAssertedJump) { cur.Jump = false; _weAssertedJump = false; }
+            if (_weAssertedW) { cur.Up = false; _weAssertedW = false; }
+            if (_weAssertedS) { cur.Down = false; _weAssertedS = false; }
+            if (_weAssertedA) { cur.Left = false; _weAssertedA = false; }
+            if (_weAssertedD) { cur.Right = false; _weAssertedD = false; }
+            if (_weAssertedMouseLeft) { cur.MouseLeft = false; _weAssertedMouseLeft = false; }
+            if (_weAssertedMouseRight) { cur.MouseRight = false; _weAssertedMouseRight = false; }
+        }
+
+        private static void Hook_MouseSetPosition(Action<int, int> orig, int x, int y)
+        {
+            try
+            {
+                var cfg = ModContent.GetInstance<BridgeConfig>();
+                long now = Stopwatch.GetTimestamp();
+
+                int backW = Main.instance?.GraphicsDevice?.PresentationParameters?.BackBufferWidth ?? Main.screenWidth;
+                int backH = Main.instance?.GraphicsDevice?.PresentationParameters?.BackBufferHeight ?? Main.screenHeight;
+                bool nearCenter = Math.Abs(x - backW / 2) <= 12 && Math.Abs(y - backH / 2) <= 12;
+
+                if (nearCenter && !RawInputCollector.IsUiOpen())
+                {
+                    bool newlyLatched = !_lockLatched;
+                    _lockLatched = true;
+                    _lockCenterX = x;
+                    _lockCenterY = y;
+
+                    if (newlyLatched && (cfg == null || cfg.ObserveMouseLockCalls))
+                        RawInputCollector.PushExternalEvent(now, $"Lock LATCHED ({x},{y})", new Color(251, 146, 60));
+                }
+
+                _lastSetPosTicks = now;
+
+                if (_setPosWindowStartTicks == 0)
+                    _setPosWindowStartTicks = now;
+
+                _setPosWindowCount++;
+                double windowMs = (now - _setPosWindowStartTicks) * 1000.0 / Stopwatch.Frequency;
+                if (windowMs >= 1000.0)
+                {
+                    _setPosPerSec = _setPosWindowCount;
+                    _setPosWindowCount = 0;
+                    _setPosWindowStartTicks = now;
+                }
+
+                // Mod just read Mouse.GetState() and recentered the cursor: consume emitted integer delta
+                if (_lastEmittedIntX != 0 || _lastEmittedIntY != 0)
+                {
+                    _pendingLookX -= _lastEmittedIntX;
+                    _pendingLookY -= _lastEmittedIntY;
+                    _lastEmittedIntX = 0;
+                    _lastEmittedIntY = 0;
+                }
+            }
+            catch
+            {
+                // Always allow underlying Mouse.SetPosition to run
+            }
+
+            orig(x, y);
+        }
+
+        private static MouseState Hook_MouseGetState(Func<MouseState> orig)
+        {
+            MouseState raw = orig();
+            if (_bypassHooks)
+                return raw;
+
+            try
+            {
+                var cfg = ModContent.GetInstance<BridgeConfig>();
+                if (cfg == null || !cfg.EnableBridge)
+                    return raw;
+
+                // Keep touch & trigger routing synced at full 120Hz draw rate during 3D lock mode
+                if (_lockLatched && !Main.gameMenu)
+                    PumpPipeline(force: false);
+
+                if (_state == null)
+                    return raw;
+
+                if (_state.Mode == BridgeMode.RelativeLock)
+                {
+                    int dx = (int)MathF.Round(_pendingLookX);
+                    int dy = (int)MathF.Round(_pendingLookY);
+                    _lastEmittedIntX = dx;
+                    _lastEmittedIntY = dy;
+
+                    // Block BOTH raw LeftButton and raw RightButton from mobile touch adapter in 3D lock mode
+                    bool blockRawButtons = cfg.BlockRawTouchButtonsInLockMode;
+                    bool leftPressed = _state.MouseLeft || (!blockRawButtons && raw.LeftButton == ButtonState.Pressed);
+                    bool rightPressed = _state.MouseRight || (!blockRawButtons && raw.RightButton == ButtonState.Pressed);
+
+                    return new MouseState(
+                        _lockCenterX + dx,
+                        _lockCenterY + dy,
+                        raw.ScrollWheelValue + _virtualScrollOffset,
+                        leftPressed ? ButtonState.Pressed : ButtonState.Released,
+                        raw.MiddleButton,
+                        rightPressed ? ButtonState.Pressed : ButtonState.Released,
+                        raw.XButton1,
+                        raw.XButton2);
+                }
+
+                if (_state.VirtualCursorActive && (_state.Mode == BridgeMode.AbsoluteCursor || _state.Mode == BridgeMode.MenuUi))
+                {
+                    bool leftPressed = _state.MouseLeft || raw.LeftButton == ButtonState.Pressed;
+                    bool rightPressed = _state.MouseRight || raw.RightButton == ButtonState.Pressed;
+
+                    return new MouseState(
+                        (int)MathF.Round(_state.VirtualCursorX),
+                        (int)MathF.Round(_state.VirtualCursorY),
+                        raw.ScrollWheelValue + _virtualScrollOffset,
+                        leftPressed ? ButtonState.Pressed : ButtonState.Released,
+                        raw.MiddleButton,
+                        rightPressed ? ButtonState.Pressed : ButtonState.Released,
+                        raw.XButton1,
+                        raw.XButton2);
+                }
+
+                // In 2D Passthrough mode: suppress accidental raw mouse click when touching our joystick or INV
+                if (_state.Mode == BridgeMode.Passthrough && (_state.JoystickActive || _state.BtnInvActive) && !_state.MouseLeft)
+                {
+                    return new MouseState(
+                        raw.X,
+                        raw.Y,
+                        raw.ScrollWheelValue + _virtualScrollOffset,
+                        ButtonState.Released,
+                        raw.MiddleButton,
+                        raw.RightButton,
+                        raw.XButton1,
+                        raw.XButton2);
+                }
+            }
+            catch
+            {
+                // Fall back to raw state safely
+            }
+
+            return raw;
+        }
+
+        private static KeyboardState Hook_KeyboardGetState0(Func<KeyboardState> orig)
+        {
+            KeyboardState raw = orig();
+            if (_bypassHooks)
+                return raw;
+            return AugmentKeyboardState(raw);
+        }
+
+        private static KeyboardState Hook_KeyboardGetState1(Func<PlayerIndex, KeyboardState> orig, PlayerIndex index)
+        {
+            KeyboardState raw = orig(index);
+            if (_bypassHooks)
+                return raw;
+            return AugmentKeyboardState(raw);
+        }
+
+        private static KeyboardState AugmentKeyboardState(KeyboardState raw)
+        {
+            try
+            {
+                var cfg = ModContent.GetInstance<BridgeConfig>();
+                if (cfg == null || !cfg.EnableBridge || _state == null)
+                    return raw;
+
+                if (_state.Mode == BridgeMode.MenuUi)
+                    return raw;
+
+                bool needAny = _state.KeyW || _state.KeyA || _state.KeyS || _state.KeyD
+                    || _state.KeySpace || _state.KeyCrouch || _state.KeyInteract
+                    || _state.ExtraKeys.Count > 0;
+
+                if (!needAny)
+                    return raw;
+
+                var keys = new List<Keys>(raw.GetPressedKeys());
+                void AddKey(bool cond, Keys key)
+                {
+                    if (cond && key != Keys.None && !keys.Contains(key))
+                        keys.Add(key);
+                }
+
+                AddKey(_state.KeyW, Keys.W);
+                AddKey(_state.KeyA, Keys.A);
+                AddKey(_state.KeyS, Keys.S);
+                AddKey(_state.KeyD, Keys.D);
+                AddKey(_state.KeySpace, Keys.Space);
+                AddKey(_state.KeyCrouch, Keys.LeftControl);
+                AddKey(_state.KeyInteract, Keys.E);
+
+                for (int i = 0; i < _state.ExtraKeys.Count; i++)
+                    AddKey(true, _state.ExtraKeys[i]);
+
+                return new KeyboardState(keys.ToArray());
+            }
+            catch
+            {
+                return raw;
+            }
+        }
+    }
+}
