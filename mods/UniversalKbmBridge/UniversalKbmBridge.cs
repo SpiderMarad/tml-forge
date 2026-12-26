@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
 using Terraria;
@@ -26,7 +28,9 @@ namespace UniversalKbmBridge
 
         public override void PostSetupContent()
         {
-            ProfileManager.Refresh(ModContent.GetInstance<BridgeConfig>());
+            var cfg = ModContent.GetInstance<BridgeConfig>();
+            cfg?.EnsureCustomButtonsSeeded();
+            ProfileManager.Refresh(cfg);
         }
 
         public override void Unload()
@@ -45,16 +49,19 @@ namespace UniversalKbmBridge
     {
         public override void OnWorldLoad()
         {
-            ProfileManager.Refresh(ModContent.GetInstance<BridgeConfig>());
+            var cfg = ModContent.GetInstance<BridgeConfig>();
+            cfg?.EnsureCustomButtonsSeeded();
+            ProfileManager.Refresh(cfg);
         }
 
         public override void PostUpdateInput()
         {
+            var cfg = ModContent.GetInstance<BridgeConfig>();
             if (UniversalKbmBridge.ToggleHudKey?.JustPressed == true)
                 LiveInputHud.Visible = !LiveInputHud.Visible;
 
             if (UniversalKbmBridge.ToggleEditKey?.JustPressed == true)
-                InputRouter.LayoutEditMode = !InputRouter.LayoutEditMode;
+                InputRouter.SetEditMode(!InputRouter.LayoutEditMode, cfg);
 
             // Always run full 1-way pipeline on every game update tick
             VirtualKbmEmitter.PumpPipeline(force: true);
@@ -62,7 +69,6 @@ namespace UniversalKbmBridge
 
         public override void ModifyInterfaceLayers(List<GameInterfaceLayer> layers)
         {
-            // Suppress launcher mobile touch layers when AutoHideLauncherOverlay is active
             LauncherOverlaySuppressor.SuppressInterfaceLayers(layers);
 
             int idx = layers.FindIndex(l => l.Name == "Vanilla: Mouse Text");
@@ -100,12 +106,13 @@ namespace UniversalKbmBridge
     {
         public override CommandType Type => CommandType.Chat;
         public override string Command => "kbm";
-        public override string Usage => "/kbm [on|off|edit|reset|unlock|hud|dock|hide|probe|clear|key <1-4> <Key|off>|profile <auto|3d|2d>]";
-        public override string Description => "Control Universal KB/M Bridge v0.4.0 (joystick, launcher auto-hide, extra keys, profiles, HUD).";
+        public override string Usage => "/kbm [edit|add|rename|resize|bind|del|list|hud|hide|probe|reset]";
+        public override string Description => "Control Universal KB/M Bridge v0.5.0 (add/rename/resize/bind custom touch buttons, edit studio, auto-hide).";
 
         public override void Action(CommandCaller caller, string input, string[] args)
         {
             var cfg = ModContent.GetInstance<BridgeConfig>();
+            cfg?.EnsureCustomButtonsSeeded();
             string arg = args.Length > 0 ? args[0].Trim().ToLowerInvariant() : "status";
 
             switch (arg)
@@ -117,21 +124,46 @@ namespace UniversalKbmBridge
 
                 case "off":
                     if (cfg != null) cfg.EnableBridge = false;
-                    InputRouter.LayoutEditMode = false;
+                    InputRouter.SetEditMode(false, cfg);
                     VirtualKbmEmitter.ForceUnlock();
                     Main.NewText("Universal KB/M Bridge: DISABLED", new Color(248, 113, 113));
                     break;
 
                 case "edit":
-                    InputRouter.LayoutEditMode = !InputRouter.LayoutEditMode;
-                    if (!InputRouter.LayoutEditMode && cfg != null)
-                        InputRouter.SaveConfigNow(cfg);
-                    Main.NewText($"Universal KB/M Bridge Layout Edit: {(InputRouter.LayoutEditMode ? "ON (drag stick & buttons)" : "OFF (saved)")}", new Color(250, 204, 21));
+                    InputRouter.SetEditMode(!InputRouter.LayoutEditMode, cfg);
+                    Main.NewText($"Universal KB/M Bridge Studio: {(InputRouter.LayoutEditMode ? "ON (camera frozen — tap buttons to drag/resize/rename/bind)" : "OFF (saved)")}", new Color(250, 204, 21));
+                    break;
+
+                case "add":
+                    HandleAddCommand(cfg, args);
+                    break;
+
+                case "rename":
+                    HandleRenameCommand(cfg, args);
+                    break;
+
+                case "resize":
+                case "size":
+                    HandleResizeCommand(cfg, args);
+                    break;
+
+                case "bind":
+                case "key":
+                    HandleBindCommand(cfg, args);
+                    break;
+
+                case "del":
+                case "remove":
+                    HandleDeleteCommand(cfg, args);
+                    break;
+
+                case "list":
+                    HandleListCommand(cfg);
                     break;
 
                 case "reset":
                     InputRouter.ResetButtonPositions(cfg);
-                    Main.NewText("Universal KB/M Bridge: Joystick & touch buttons reset to defaults.", new Color(56, 189, 248));
+                    Main.NewText("Universal KB/M Bridge: Joystick, core buttons, and custom buttons reset to defaults.", new Color(56, 189, 248));
                     break;
 
                 case "unlock":
@@ -156,9 +188,9 @@ namespace UniversalKbmBridge
                 case "hide":
                     if (cfg != null)
                     {
-                        if (args.Length >= 2 && args[1].Equals("on", System.StringComparison.OrdinalIgnoreCase))
+                        if (args.Length >= 2 && args[1].Equals("on", StringComparison.OrdinalIgnoreCase))
                             cfg.AutoHideLauncherOverlay = true;
-                        else if (args.Length >= 2 && args[1].Equals("off", System.StringComparison.OrdinalIgnoreCase))
+                        else if (args.Length >= 2 && args[1].Equals("off", StringComparison.OrdinalIgnoreCase))
                             cfg.AutoHideLauncherOverlay = false;
                         else
                             cfg.AutoHideLauncherOverlay = !cfg.AutoHideLauncherOverlay;
@@ -182,15 +214,191 @@ namespace UniversalKbmBridge
                     HandleProfileCommand(cfg, args);
                     break;
 
-                case "key":
-                    HandleExtraKeyCommand(cfg, args);
-                    break;
-
                 default:
-                    Main.NewText($"Universal KB/M Bridge v0.4.0 | Mode={VirtualKbmEmitter.State.Mode} | Hide={LauncherOverlaySuppressor.StatusSummary} | Profile={ProfileManager.ActiveProfileName}", new Color(56, 189, 248));
-                    Main.NewText("Commands: /kbm [edit|hud|dock|hide|probe|unlock|reset|key <1-4> <Key|off>|profile <auto|3d|2d>]", new Color(148, 163, 184));
+                    int btnCount = cfg?.CustomButtons?.Count ?? 0;
+                    Main.NewText($"Universal KB/M Bridge v0.5.0 | Mode={VirtualKbmEmitter.State.Mode} | CustomBtns={btnCount} | Hide={LauncherOverlaySuppressor.StatusSummary}", new Color(56, 189, 248));
+                    Main.NewText("Commands: /kbm [edit|add <Name> <Key> [size] [toggle]|rename <#> <Name>|resize <#|lmb|stick> <0.5-2.2>|bind <#> <Key>|del <#>|list]", new Color(148, 163, 184));
                     break;
             }
+        }
+
+        private static void HandleAddCommand(BridgeConfig cfg, string[] args)
+        {
+            if (cfg == null || args.Length < 3)
+            {
+                Main.NewText("Usage: /kbm add <Name> <KeyOrAction> [size 0.5-2.2] [hold|toggle]  (e.g. /kbm add DASH LeftShift 1.2)", new Color(250, 204, 21));
+                return;
+            }
+
+            string label = args[1].Trim();
+            string binding = args[2].Trim();
+            if (!ProfileManager.TryParseBinding(binding, out _, out _))
+            {
+                Main.NewText($"Unknown binding '{binding}'. Try: E, R, F, Q, Tab, Shift, Ctrl, 1-9, F1-F5, LMB, RMB, MMB, WheelUp, Hook, Mount, Heal.", new Color(248, 113, 113));
+                return;
+            }
+
+            float scale = 1.0f;
+            bool isToggle = false;
+            for (int i = 3; i < args.Length; i++)
+            {
+                string tok = args[i].Trim();
+                if (tok.Equals("toggle", StringComparison.OrdinalIgnoreCase)) isToggle = true;
+                else if (tok.Equals("hold", StringComparison.OrdinalIgnoreCase)) isToggle = false;
+                else if (float.TryParse(tok, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsedScale))
+                    scale = Math.Clamp(parsedScale, 0.50f, 2.20f);
+            }
+
+            var created = InputRouter.AddCustomButton(cfg, label, binding, scale, isToggle);
+            if (created != null)
+                Main.NewText($"Added button #{cfg.CustomButtons.Count}: '{created.Label}' -> {created.Binding} ({created.Scale:0.00}x, {(created.IsToggle ? "toggle" : "hold")})", new Color(110, 231, 183));
+        }
+
+        private static void HandleRenameCommand(BridgeConfig cfg, string[] args)
+        {
+            if (cfg == null || args.Length < 3)
+            {
+                Main.NewText("Usage: /kbm rename <1..N|sel> <NewName>", new Color(250, 204, 21));
+                return;
+            }
+
+            int idx = ResolveCustomIndex(cfg, args[1]);
+            if (idx < 0)
+            {
+                Main.NewText("Invalid custom button number. Run /kbm list to see IDs.", new Color(248, 113, 113));
+                return;
+            }
+
+            cfg.CustomButtons[idx].Label = InputRouter.SanitizeLabel(args[2]);
+            InputRouter.SaveConfigNow(cfg);
+            Main.NewText($"Renamed custom button #{idx + 1} to '{cfg.CustomButtons[idx].Label}'.", new Color(110, 231, 183));
+        }
+
+        private static void HandleResizeCommand(BridgeConfig cfg, string[] args)
+        {
+            if (cfg == null || args.Length < 3 || !float.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float scale))
+            {
+                Main.NewText("Usage: /kbm resize <1..N|sel|lmb|rmb|jmp|ctrl|inv|stick> <0.5..2.2>", new Color(250, 204, 21));
+                return;
+            }
+
+            string target = args[1].Trim().ToLowerInvariant();
+            float clamped = Math.Clamp(scale, 0.50f, 2.20f);
+
+            switch (target)
+            {
+                case "lmb": cfg.LeftClickScale = clamped; InputRouter.SaveConfigNow(cfg); Main.NewText($"Resized LMB -> {clamped:0.00}x", new Color(110, 231, 183)); return;
+                case "rmb": cfg.RightClickScale = clamped; InputRouter.SaveConfigNow(cfg); Main.NewText($"Resized RMB -> {clamped:0.00}x", new Color(110, 231, 183)); return;
+                case "jmp":
+                case "jump": cfg.JumpScale = clamped; InputRouter.SaveConfigNow(cfg); Main.NewText($"Resized JMP -> {clamped:0.00}x", new Color(110, 231, 183)); return;
+                case "ctrl":
+                case "crouch": cfg.CrouchScale = clamped; InputRouter.SaveConfigNow(cfg); Main.NewText($"Resized CTRL -> {clamped:0.00}x", new Color(110, 231, 183)); return;
+                case "inv": cfg.InventoryScale = clamped; InputRouter.SaveConfigNow(cfg); Main.NewText($"Resized INV -> {clamped:0.00}x", new Color(110, 231, 183)); return;
+                case "stick":
+                case "wasd":
+                    cfg.JoystickRadiusScale = Math.Clamp(0.130f * clamped, 0.07f, 0.24f);
+                    InputRouter.SaveConfigNow(cfg);
+                    Main.NewText($"Resized WASD Joystick -> {(int)(cfg.JoystickRadiusScale * 100f)}%", new Color(110, 231, 183));
+                    return;
+            }
+
+            int idx = ResolveCustomIndex(cfg, target);
+            if (idx < 0)
+            {
+                Main.NewText("Invalid target. Use 1..N, sel, lmb, rmb, jmp, ctrl, inv, or stick.", new Color(248, 113, 113));
+                return;
+            }
+
+            cfg.CustomButtons[idx].Scale = clamped;
+            InputRouter.SaveConfigNow(cfg);
+            Main.NewText($"Resized custom button #{idx + 1} ('{cfg.CustomButtons[idx].Label}') -> {clamped:0.00}x", new Color(110, 231, 183));
+        }
+
+        private static void HandleBindCommand(BridgeConfig cfg, string[] args)
+        {
+            if (cfg == null || args.Length < 3)
+            {
+                Main.NewText("Usage: /kbm bind <1..N|sel> <KeyOrAction> [hold|toggle]", new Color(250, 204, 21));
+                return;
+            }
+
+            int idx = ResolveCustomIndex(cfg, args[1]);
+            if (idx < 0)
+            {
+                Main.NewText("Invalid custom button number. Run /kbm list to see IDs.", new Color(248, 113, 113));
+                return;
+            }
+
+            string binding = args[2].Trim();
+            if (!ProfileManager.TryParseBinding(binding, out _, out _))
+            {
+                Main.NewText($"Unknown key/action '{binding}'. Try: E, R, F, Tab, Shift, Ctrl, 1-9, LMB, RMB, WheelUp, Hook, Mount, Heal.", new Color(248, 113, 113));
+                return;
+            }
+
+            CustomTouchButton btn = cfg.CustomButtons[idx];
+            btn.Binding = binding;
+
+            if (args.Length >= 4)
+            {
+                string mode = args[3].Trim().ToLowerInvariant();
+                if (mode == "toggle") btn.IsToggle = true;
+                else if (mode == "hold") btn.IsToggle = false;
+            }
+
+            InputRouter.SaveConfigNow(cfg);
+            Main.NewText($"Bound button #{idx + 1} ('{btn.Label}') -> {btn.Binding} ({(btn.IsToggle ? "toggle" : "hold")})", new Color(110, 231, 183));
+        }
+
+        private static void HandleDeleteCommand(BridgeConfig cfg, string[] args)
+        {
+            if (cfg == null || args.Length < 2)
+            {
+                Main.NewText("Usage: /kbm del <1..N|sel>", new Color(250, 204, 21));
+                return;
+            }
+
+            int idx = ResolveCustomIndex(cfg, args[1]);
+            if (idx < 0 || !InputRouter.DeleteCustomButton(cfg, idx))
+            {
+                Main.NewText("Invalid custom button number. Run /kbm list to see IDs.", new Color(248, 113, 113));
+                return;
+            }
+
+            Main.NewText($"Deleted custom button #{idx + 1}.", new Color(248, 113, 113));
+        }
+
+        private static void HandleListCommand(BridgeConfig cfg)
+        {
+            if (cfg == null || cfg.CustomButtons == null || cfg.CustomButtons.Count == 0)
+            {
+                Main.NewText("No custom buttons yet. Tap KBM -> EDIT -> + ADD (or /kbm add <Name> <Key>).", new Color(250, 204, 21));
+                return;
+            }
+
+            Main.NewText($"Custom Buttons ({cfg.CustomButtons.Count}):", new Color(56, 189, 248));
+            for (int i = 0; i < cfg.CustomButtons.Count; i++)
+            {
+                CustomTouchButton b = cfg.CustomButtons[i];
+                Main.NewText($"  #{i + 1}: '{b.Label}' -> {b.Binding} | Size {b.Scale:0.00}x | {(b.IsToggle ? "Toggle" : "Hold")}", new Color(203, 213, 225));
+            }
+        }
+
+        private static int ResolveCustomIndex(BridgeConfig cfg, string token)
+        {
+            if (cfg == null || cfg.CustomButtons == null || cfg.CustomButtons.Count == 0)
+                return -1;
+
+            if (token.Equals("sel", StringComparison.OrdinalIgnoreCase) || token.Equals("selected", StringComparison.OrdinalIgnoreCase))
+            {
+                int sel = InputRouter.SelectedCustomIndex;
+                return (sel >= 0 && sel < cfg.CustomButtons.Count) ? sel : -1;
+            }
+
+            if (int.TryParse(token, out int oneBased) && oneBased >= 1 && oneBased <= cfg.CustomButtons.Count)
+                return oneBased - 1;
+
+            return -1;
         }
 
         private static void HandleProfileCommand(BridgeConfig cfg, string[] args)
@@ -211,63 +419,6 @@ namespace UniversalKbmBridge
             ProfileManager.Refresh(cfg);
             InputRouter.SaveConfigNow(cfg);
             Main.NewText($"Universal KB/M Bridge Profile -> {ProfileManager.ActiveProfileName}", new Color(110, 231, 183));
-        }
-
-        private static void HandleExtraKeyCommand(BridgeConfig cfg, string[] args)
-        {
-            if (cfg == null || args.Length < 3 || !int.TryParse(args[1], out int slot) || slot < 1 || slot > 4)
-            {
-                Main.NewText("Usage: /kbm key <1-4> <KeyName|off> [toggle|hold] (e.g. /kbm key 3 R)", new Color(250, 204, 21));
-                return;
-            }
-
-            string keyArg = args[2].Trim();
-            bool disable = keyArg.Equals("off", System.StringComparison.OrdinalIgnoreCase);
-
-            if (!disable && !ProfileManager.TryParseKey(keyArg, out Keys parsed))
-            {
-                Main.NewText($"Unknown key '{keyArg}'. Try: E, R, F, Q, G, Tab, Shift, Ctrl, Alt, 1-9, F1-F12.", new Color(248, 113, 113));
-                return;
-            }
-
-            bool? toggleOpt = null;
-            if (args.Length >= 4)
-            {
-                string modeArg = args[3].Trim().ToLowerInvariant();
-                if (modeArg == "toggle") toggleOpt = true;
-                else if (modeArg == "hold") toggleOpt = false;
-            }
-
-            string label = keyArg.Length > 4 ? keyArg.Substring(0, 4).ToUpperInvariant() : keyArg.ToUpperInvariant();
-            switch (slot)
-            {
-                case 1:
-                    cfg.Extra1Enabled = !disable;
-                    if (!disable) { cfg.Extra1Key = keyArg; cfg.Extra1Label = label; }
-                    if (toggleOpt.HasValue) cfg.Extra1Toggle = toggleOpt.Value;
-                    break;
-                case 2:
-                    cfg.Extra2Enabled = !disable;
-                    if (!disable) { cfg.Extra2Key = keyArg; cfg.Extra2Label = label; }
-                    if (toggleOpt.HasValue) cfg.Extra2Toggle = toggleOpt.Value;
-                    break;
-                case 3:
-                    cfg.Extra3Enabled = !disable;
-                    if (!disable) { cfg.Extra3Key = keyArg; cfg.Extra3Label = label; }
-                    if (toggleOpt.HasValue) cfg.Extra3Toggle = toggleOpt.Value;
-                    break;
-                case 4:
-                    cfg.Extra4Enabled = !disable;
-                    if (!disable) { cfg.Extra4Key = keyArg; cfg.Extra4Label = label; }
-                    if (toggleOpt.HasValue) cfg.Extra4Toggle = toggleOpt.Value;
-                    break;
-            }
-
-            InputRouter.SaveConfigNow(cfg);
-            Main.NewText(disable
-                ? $"Universal KB/M Bridge: Extra button #{slot} disabled."
-                : $"Universal KB/M Bridge: Extra button #{slot} bound to '{keyArg}' ({(toggleOpt == true ? "toggle" : "hold/current")}).",
-                new Color(110, 231, 183));
         }
     }
 
