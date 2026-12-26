@@ -48,6 +48,12 @@ namespace UniversalKbmBridge.Core
         private static bool _weAssertedD;
         private static bool _weAssertedMouseLeft;
         private static bool _weAssertedMouseRight;
+        private static bool _weAssertedGrapple;
+        private static bool _weAssertedMount;
+        private static bool _weAssertedHeal;
+        private static bool _weAssertedMana;
+        private static bool _weAssertedBuff;
+        private static bool _weAssertedSmart;
 
         // 120Hz pump throttle (ensures TouchPanel is polled once per draw/update frame)
         private static long _lastPumpTicks;
@@ -167,11 +173,11 @@ namespace UniversalKbmBridge.Core
                     MonoModHooks.Add(kbGetState1, new Func<Func<PlayerIndex, KeyboardState>, PlayerIndex, KeyboardState>(Hook_KeyboardGetState1));
 
                 _hooksRegistered = true;
-                logger?.Info("UniversalKbmBridge v0.4.0: Registered latched Mouse & Keyboard virtual emitter hooks.");
+                logger?.Info("UniversalKbmBridge v0.5.0: Registered latched Mouse & Keyboard virtual emitter hooks.");
             }
             catch (Exception ex)
             {
-                logger?.Error($"UniversalKbmBridge v0.4.0: Failed to register emitter hooks: {ex}");
+                logger?.Error($"UniversalKbmBridge v0.5.0: Failed to register emitter hooks: {ex}");
             }
         }
 
@@ -197,6 +203,7 @@ namespace UniversalKbmBridge.Core
             _virtualScrollOffset = 0;
             _weAssertedJump = _weAssertedW = _weAssertedS = _weAssertedA = _weAssertedD = false;
             _weAssertedMouseLeft = _weAssertedMouseRight = false;
+            _weAssertedGrapple = _weAssertedMount = _weAssertedHeal = _weAssertedMana = _weAssertedBuff = _weAssertedSmart = false;
             _lastPumpTicks = 0;
         }
 
@@ -227,6 +234,7 @@ namespace UniversalKbmBridge.Core
 
                 // 2. Route TouchPanel + GamePad into clean virtual KB/M state
                 var cfg = ModContent.GetInstance<BridgeConfig>();
+                cfg?.EnsureCustomButtonsSeeded();
                 VirtualKbmState virtualState = InputRouter.Route(snapshot);
 
                 // 3. Publish virtual KB/M state & update launcher overlay auto-hide
@@ -252,7 +260,7 @@ namespace UniversalKbmBridge.Core
             if (_state.ScrollDeltaStep != 0)
                 _virtualScrollOffset += _state.ScrollDeltaStep * 120;
 
-            if (_state.Mode != BridgeMode.RelativeLock || cfg == null || !cfg.EnableBridge)
+            if (_state.EditModeFreeze || _state.Mode != BridgeMode.RelativeLock || cfg == null || !cfg.EnableBridge)
             {
                 _pendingLookX = 0f;
                 _pendingLookY = 0f;
@@ -284,13 +292,7 @@ namespace UniversalKbmBridge.Core
         public static void ApplyTerrariaTriggers()
         {
             var cfg = ModContent.GetInstance<BridgeConfig>();
-            if (cfg == null || !cfg.EnableBridge || _state == null)
-            {
-                ClearAssertedTriggers();
-                return;
-            }
-
-            if (_state.Mode == BridgeMode.MenuUi)
+            if (cfg == null || !cfg.EnableBridge || _state == null || _state.EditModeFreeze || _state.Mode == BridgeMode.MenuUi)
             {
                 ClearAssertedTriggers();
                 return;
@@ -303,10 +305,17 @@ namespace UniversalKbmBridge.Core
             SyncTrigger(ref _weAssertedA, _state.KeyA, v => cur.Left = v);
             SyncTrigger(ref _weAssertedD, _state.KeyD, v => cur.Right = v);
 
+            SyncTrigger(ref _weAssertedGrapple, _state.TriggerGrapple, v => cur.Grapple = v);
+            SyncTrigger(ref _weAssertedMount, _state.TriggerMount, v => cur.QuickMount = v);
+            SyncTrigger(ref _weAssertedHeal, _state.TriggerHeal, v => cur.QuickHeal = v);
+            SyncTrigger(ref _weAssertedMana, _state.TriggerMana, v => cur.QuickMana = v);
+            SyncTrigger(ref _weAssertedBuff, _state.TriggerBuff, v => cur.QuickBuff = v);
+            SyncTrigger(ref _weAssertedSmart, _state.TriggerSmartCursor, v => cur.SmartCursor = v);
+
             // In 2D standalone mode, also assert LMB/RMB virtual buttons onto Terraria Triggers cleanly
             bool assert2DClicks = _state.Mode != BridgeMode.RelativeLock;
-            SyncTrigger(ref _weAssertedMouseLeft, assert2DClicks && _state.BtnLeftActive, v => cur.MouseLeft = v);
-            SyncTrigger(ref _weAssertedMouseRight, assert2DClicks && _state.BtnRightActive, v => cur.MouseRight = v);
+            SyncTrigger(ref _weAssertedMouseLeft, assert2DClicks && _state.MouseLeft, v => cur.MouseLeft = v);
+            SyncTrigger(ref _weAssertedMouseRight, assert2DClicks && _state.MouseRight, v => cur.MouseRight = v);
         }
 
         private static void SyncTrigger(ref bool weAsserted, bool desired, Action<bool> setter)
@@ -333,6 +342,12 @@ namespace UniversalKbmBridge.Core
             if (_weAssertedD) { cur.Right = false; _weAssertedD = false; }
             if (_weAssertedMouseLeft) { cur.MouseLeft = false; _weAssertedMouseLeft = false; }
             if (_weAssertedMouseRight) { cur.MouseRight = false; _weAssertedMouseRight = false; }
+            if (_weAssertedGrapple) { cur.Grapple = false; _weAssertedGrapple = false; }
+            if (_weAssertedMount) { cur.QuickMount = false; _weAssertedMount = false; }
+            if (_weAssertedHeal) { cur.QuickHeal = false; _weAssertedHeal = false; }
+            if (_weAssertedMana) { cur.QuickMana = false; _weAssertedMana = false; }
+            if (_weAssertedBuff) { cur.QuickBuff = false; _weAssertedBuff = false; }
+            if (_weAssertedSmart) { cur.SmartCursor = false; _weAssertedSmart = false; }
         }
 
         private static void Hook_MouseSetPosition(Action<int, int> orig, int x, int y)
@@ -400,12 +415,31 @@ namespace UniversalKbmBridge.Core
                 if (cfg == null || !cfg.EnableBridge)
                     return raw;
 
-                // Keep touch & trigger routing synced at full 120Hz draw rate during 3D lock mode
-                if (_lockLatched && !Main.gameMenu)
+                // Keep touch & trigger routing synced at full 120Hz draw rate during 3D lock mode or Edit mode
+                if ((_lockLatched || InputRouter.LayoutEditMode) && !Main.gameMenu)
                     PumpPipeline(force: false);
 
                 if (_state == null)
                     return raw;
+
+                // CRITICAL FIX: While in EDIT mode, hold cursor frozen at lock center with all clicks Released
+                // so dragging/resizing buttons NEVER spins the 3D camera or swings items!
+                if (_state.EditModeFreeze)
+                {
+                    _lastEmittedIntX = 0;
+                    _lastEmittedIntY = 0;
+                    int fx = _lockLatched ? _lockCenterX : raw.X;
+                    int fy = _lockLatched ? _lockCenterY : raw.Y;
+                    return new MouseState(
+                        fx,
+                        fy,
+                        raw.ScrollWheelValue + _virtualScrollOffset,
+                        ButtonState.Released,
+                        ButtonState.Released,
+                        ButtonState.Released,
+                        ButtonState.Released,
+                        ButtonState.Released);
+                }
 
                 if (_state.Mode == BridgeMode.RelativeLock)
                 {
@@ -418,13 +452,14 @@ namespace UniversalKbmBridge.Core
                     bool blockRawButtons = cfg.BlockRawTouchButtonsInLockMode;
                     bool leftPressed = _state.MouseLeft || (!blockRawButtons && raw.LeftButton == ButtonState.Pressed);
                     bool rightPressed = _state.MouseRight || (!blockRawButtons && raw.RightButton == ButtonState.Pressed);
+                    bool midPressed = _state.MouseMiddle || raw.MiddleButton == ButtonState.Pressed;
 
                     return new MouseState(
                         _lockCenterX + dx,
                         _lockCenterY + dy,
                         raw.ScrollWheelValue + _virtualScrollOffset,
                         leftPressed ? ButtonState.Pressed : ButtonState.Released,
-                        raw.MiddleButton,
+                        midPressed ? ButtonState.Pressed : ButtonState.Released,
                         rightPressed ? ButtonState.Pressed : ButtonState.Released,
                         raw.XButton1,
                         raw.XButton2);
@@ -434,28 +469,31 @@ namespace UniversalKbmBridge.Core
                 {
                     bool leftPressed = _state.MouseLeft || raw.LeftButton == ButtonState.Pressed;
                     bool rightPressed = _state.MouseRight || raw.RightButton == ButtonState.Pressed;
+                    bool midPressed = _state.MouseMiddle || raw.MiddleButton == ButtonState.Pressed;
 
                     return new MouseState(
                         (int)MathF.Round(_state.VirtualCursorX),
                         (int)MathF.Round(_state.VirtualCursorY),
                         raw.ScrollWheelValue + _virtualScrollOffset,
                         leftPressed ? ButtonState.Pressed : ButtonState.Released,
-                        raw.MiddleButton,
+                        midPressed ? ButtonState.Pressed : ButtonState.Released,
                         rightPressed ? ButtonState.Pressed : ButtonState.Released,
                         raw.XButton1,
                         raw.XButton2);
                 }
 
-                // In 2D Passthrough mode: suppress accidental raw mouse click when touching our joystick or INV
-                if (_state.Mode == BridgeMode.Passthrough && (_state.JoystickActive || _state.BtnInvActive) && !_state.MouseLeft)
+                // In 2D Passthrough mode: suppress accidental raw mouse click when touching our joystick or buttons
+                if (_state.Mode == BridgeMode.Passthrough
+                    && (_state.JoystickActive || _state.BtnInvActive || _state.ActiveCustomButtonIndices.Count > 0)
+                    && !_state.MouseLeft)
                 {
                     return new MouseState(
                         raw.X,
                         raw.Y,
                         raw.ScrollWheelValue + _virtualScrollOffset,
                         ButtonState.Released,
-                        raw.MiddleButton,
-                        raw.RightButton,
+                        _state.MouseMiddle ? ButtonState.Pressed : raw.MiddleButton,
+                        _state.MouseRight ? ButtonState.Pressed : raw.RightButton,
                         raw.XButton1,
                         raw.XButton2);
                 }
@@ -489,7 +527,7 @@ namespace UniversalKbmBridge.Core
             try
             {
                 var cfg = ModContent.GetInstance<BridgeConfig>();
-                if (cfg == null || !cfg.EnableBridge || _state == null)
+                if (cfg == null || !cfg.EnableBridge || _state == null || _state.EditModeFreeze)
                     return raw;
 
                 if (_state.Mode == BridgeMode.MenuUi)
