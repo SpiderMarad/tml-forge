@@ -1,3 +1,0 @@
-Universal KB/M Bridge (v0.5.0)
-Standalone touch & physical GamePad bridge for PC keyboard/mouse-only mods.
-v0.5.0 adds a full Touch Button Studio inside EDIT mode: add/delete unlimited custom buttons, rename them with a built-in on-screen keyboard, resize any button or joystick individually, bind any PC key/mouse/Terraria action with a visual Key Picker, and freezes the 3D camera cleanly during EDIT mode.
