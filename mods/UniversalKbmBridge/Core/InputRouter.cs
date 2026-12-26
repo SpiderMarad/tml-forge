@@ -784,12 +784,10 @@ namespace UniversalKbmBridge.Core
 
             if (MathF.Abs(nx - (cx + 0.093f)) <= 0.028f)
             {
-                bool nextHide = !(cfg.AutoHideLauncherOverlay || cfg.LockPcHudOnTouch);
-                cfg.AutoHideLauncherOverlay = nextHide;
-                cfg.LockPcHudOnTouch = nextHide;
+                cfg.AutoHideLauncherOverlay = !cfg.AutoHideLauncherOverlay;
                 TrySaveConfig(cfg);
                 _lastDockTapTicks = now;
-                Main.NewText($"PC HUD Lock & Launcher Auto-Hide: {(nextHide ? "ON" : "OFF")}", new Color(110, 231, 183));
+                Main.NewText($"Launcher Touch Auto-Hide: {(cfg.AutoHideLauncherOverlay ? "ON" : "OFF")}", new Color(110, 231, 183));
                 return true;
             }
 
