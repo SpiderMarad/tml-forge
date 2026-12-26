@@ -14,7 +14,7 @@ namespace UniversalKbmBridge.UI
 {
     public static class LiveInputHud
     {
-        public static bool Visible;
+        public static bool Visible = true;
         private static bool _initializedFromConfig;
 
         public static void SyncFromConfig()
@@ -63,19 +63,17 @@ namespace UniversalKbmBridge.UI
                 ? $"LATCHED ({s.LockCenterX},{s.LockCenterY}) {s.SetPosCallsPerSec}/s"
                 : "idle";
 
-            string presetTag = cfg != null ? cfg.ControllerPreset.ToString() : "Standard";
-
             var lines = new List<(string Text, Color Color)>(20)
             {
-                ($"[Universal KB/M Bridge v0.3.0]  {modeTag}  |  Profile: {ProfileManager.ActiveProfileName}", new Color(56, 189, 248)),
-                ($"Out   : {v.BuildOutputSummary()}", (v.MouseLeft || v.MouseRight || v.KeySpace || v.ExtraKeys.Count > 0) ? new Color(110, 231, 183) : new Color(226, 232, 240)),
+                ($"[Universal KB/M Bridge v0.2.1]  Bridge: {modeTag}  (/kbm)", new Color(56, 189, 248)),
+                ($"Out   : {v.BuildOutputSummary()}", (v.MouseLeft || v.MouseRight || v.KeySpace) ? new Color(110, 231, 183) : new Color(226, 232, 240)),
                 ($"Roles : {v.ActiveRolesSummary}  |  Lock: {lockText}",
                     s.LockLatched ? new Color(251, 146, 60) : new Color(148, 163, 184)),
                 ($"RawMs : ({s.MouseX},{s.MouseY}) L:{(s.MouseLeft ? 1 : 0)} R:{(s.MouseRight ? 1 : 0)}  |  BackBuf: {s.BackBufferW}x{s.BackBufferH}", Color.White),
                 ($"Keys  : {s.PressedKeysSummary}  |  Trigs: {s.TriggersSummary}", new Color(203, 213, 225)),
                 (s.GamePadConnected
-                    ? $"GP[{s.ActiveGamePadSlot}:{presetTag}] : LS({s.LeftStick.X:0.00},{s.LeftStick.Y:0.00}) RS({s.RightStick.X:0.00},{s.RightStick.Y:0.00}) LT:{s.LeftTrigger:0.0} RT:{s.RightTrigger:0.0} [{s.GamePadButtonsSummary}]"
-                    : $"GP    : disconnected (Preset: {presetTag})",
+                    ? $"GP[{s.ActiveGamePadSlot}] : LS({s.LeftStick.X:0.00},{s.LeftStick.Y:0.00}) RS({s.RightStick.X:0.00},{s.RightStick.Y:0.00}) LT:{s.LeftTrigger:0.0} RT:{s.RightTrigger:0.0} [{s.GamePadButtonsSummary}]"
+                    : "GP    : disconnected",
                     s.GamePadConnected ? new Color(253, 224, 71) : new Color(148, 163, 184)),
                 ($"Touch : {(s.TouchApiAvailable ? $"conn={(s.TouchConnected ? 1 : 0)} n={s.TouchCount} [{s.TouchSummary}]" : "FNA TouchPanel unavailable")}",
                     s.TouchCount > 0 ? new Color(244, 114, 182) : new Color(148, 163, 184)),
@@ -83,7 +81,7 @@ namespace UniversalKbmBridge.UI
 
             if (showLog)
             {
-                lines.Add(("--- Recent Events (/kbm key <1-4> <Key> | /kbm edit | /kbm hud) ---", new Color(100, 116, 139)));
+                lines.Add(("--- Recent Events (/kbm clear | /kbm edit | /kbm unlock) ---", new Color(100, 116, 139)));
                 long now = Stopwatch.GetTimestamp();
                 IReadOnlyList<InputEventEntry> log = RawInputCollector.EventLog;
                 if (log.Count == 0)
