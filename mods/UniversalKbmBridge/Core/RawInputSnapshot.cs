@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Input;
 
 namespace UniversalKbmBridge.Core
 {
@@ -15,17 +14,12 @@ namespace UniversalKbmBridge.Core
     public enum FingerRole
     {
         Ignored,
-        QuickDock,
         CameraLook,
         LeftMoveZone,
         ButtonLeftClick,
         ButtonRightClick,
         ButtonJump,
-        ButtonCrouch,
-        ButtonExtra1,
-        ButtonExtra2,
-        ButtonExtra3,
-        ButtonExtra4
+        ButtonCrouch
     }
 
     public readonly struct TouchFinger
@@ -96,28 +90,15 @@ namespace UniversalKbmBridge.Core
         public bool KeyCrouch;
         public bool KeyInteract;
 
-        // Dynamic custom keys emitted from Extra 1..4 buttons
-        public readonly List<Keys> ExtraKeys = new List<Keys>(4);
-
         // Visual feedback for virtual touch overlay
         public bool BtnLeftActive;
         public bool BtnRightActive;
         public bool BtnJumpActive;
         public bool BtnCrouchActive;
-        public bool BtnExtra1Active;
-        public bool BtnExtra2Active;
-        public bool BtnExtra3Active;
-        public bool BtnExtra4Active;
 
         // Telemetry summary
         public string ActiveRolesSummary = "none";
         public bool TouchRecentlyActive;
-
-        public void AddExtraKey(Keys key)
-        {
-            if (key != Keys.None && !ExtraKeys.Contains(key))
-                ExtraKeys.Add(key);
-        }
 
         public string BuildOutputSummary()
         {
@@ -125,8 +106,7 @@ namespace UniversalKbmBridge.Core
             char a = KeyA ? 'A' : '-';
             char s = KeyS ? 'S' : '-';
             char d = KeyD ? 'D' : '-';
-            string extra = ExtraKeys.Count > 0 ? $" +{string.Join(',', ExtraKeys)}" : "";
-            return $"L:{(MouseLeft ? 1 : 0)} R:{(MouseRight ? 1 : 0)} JMP:{(KeySpace ? 1 : 0)} CRCH:{(KeyCrouch ? 1 : 0)} {w}{a}{s}{d}{extra} d=({LookDeltaX:+0.0;-0.0;0.0},{LookDeltaY:+0.0;-0.0;0.0})";
+            return $"L:{(MouseLeft ? 1 : 0)} R:{(MouseRight ? 1 : 0)} JMP:{(KeySpace ? 1 : 0)} CRCH:{(KeyCrouch ? 1 : 0)} {w}{a}{s}{d} d=({LookDeltaX:+0.0;-0.0;0.0},{LookDeltaY:+0.0;-0.0;0.0})";
         }
     }
 
