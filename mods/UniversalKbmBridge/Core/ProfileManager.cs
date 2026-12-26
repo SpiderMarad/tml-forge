@@ -1,62 +1,15 @@
 using System;
-using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
 using Terraria.ModLoader;
 using UniversalKbmBridge.Config;
 
 namespace UniversalKbmBridge.Core
 {
-    public enum SpecialBindingKind
-    {
-        None,
-        Key,
-        MouseLeft,
-        MouseRight,
-        MouseMiddle,
-        WheelUp,
-        WheelDown,
-        Jump,
-        Inventory,
-        Grapple,
-        QuickMount,
-        QuickHeal,
-        QuickMana,
-        QuickBuff,
-        SmartCursor
-    }
-
     public static class ProfileManager
     {
         public static string ActiveProfileName { get; private set; } = "Auto (Universal)";
         public static bool Detected3DMod { get; private set; }
         public static string DetectedModLabel { get; private set; } = "None";
-
-        public static readonly Color[] ButtonPalette = new[]
-        {
-            new Color(34, 211, 238),   // 0: Cyan
-            new Color(244, 114, 182),  // 1: Pink
-            new Color(163, 230, 53),   // 2: Lime
-            new Color(251, 146, 60),   // 3: Orange
-            new Color(168, 85, 247),   // 4: Purple
-            new Color(52, 211, 153),   // 5: Emerald
-            new Color(250, 204, 21),   // 6: Amber
-            new Color(248, 113, 113),  // 7: Rose
-        };
-
-        public static readonly string[] KeyPickerChoices = new[]
-        {
-            "E", "R", "F", "Q", "G", "C", "V", "X", "Z", "T",
-            "B", "H", "J", "M", "K", "Tab", "LeftShift", "LeftControl", "LeftAlt", "Space",
-            "1", "2", "3", "4", "5", "6", "7", "8", "9", "0",
-            "F1", "F2", "F3", "F4", "F5", "Esc", "LMB", "RMB", "MMB", "WheelUp",
-            "WheelDown", "Jump", "Inventory", "Hook", "Mount", "Heal", "Mana", "Buff", "Smart", "Enter"
-        };
-
-        public static Color GetAccentColor(int colorIndex)
-        {
-            int idx = ((colorIndex % ButtonPalette.Length) + ButtonPalette.Length) % ButtonPalette.Length;
-            return ButtonPalette[idx];
-        }
 
         public static void Refresh(BridgeConfig cfg = null)
         {
@@ -100,13 +53,13 @@ namespace UniversalKbmBridge.Core
             return !cfg.VirtualButtonsOnlyInLockMode || mode == BridgeMode.RelativeLock;
         }
 
-        public static bool ShouldShowCustomButtons(BridgeConfig cfg, BridgeMode mode, bool editMode)
+        public static bool ShouldShowExtraButtons(BridgeConfig cfg, BridgeMode mode, bool editMode)
         {
             if (cfg == null || !cfg.ShowVirtualButtons)
                 return false;
             if (editMode)
                 return true;
-            if (cfg.ShowCustomButtonsOutsideLock)
+            if (cfg.ShowExtraButtonsOutsideLock)
                 return true;
             return ShouldShowCoreButtons(cfg, mode, false);
         }
@@ -120,112 +73,6 @@ namespace UniversalKbmBridge.Core
             if (cfg.AutoHideLauncherOverlay && !cfg.AutoHideOnlyInLockMode)
                 return true;
             return !cfg.VirtualButtonsOnlyInLockMode || mode == BridgeMode.RelativeLock;
-        }
-
-        public static string ShortLabelForBinding(string binding)
-        {
-            if (string.IsNullOrWhiteSpace(binding))
-                return "BTN";
-
-            string u = binding.Trim().ToUpperInvariant();
-            return u switch
-            {
-                "LEFTSHIFT" or "SHIFT" or "LSHIFT" => "SHFT",
-                "RIGHTSHIFT" or "RSHIFT" => "RSHF",
-                "LEFTCONTROL" or "CTRL" or "LCTRL" or "CONTROL" => "CTRL",
-                "RIGHTCONTROL" or "RCTRL" => "RCTR",
-                "LEFTALT" or "ALT" or "LALT" => "ALT",
-                "RIGHTALT" or "RALT" => "RALT",
-                "ESCAPE" or "ESC" => "ESC",
-                "SPACE" or "SPACEBAR" => "SPC",
-                "WHEELUP" => "WHL+",
-                "WHEELDOWN" => "WHL-",
-                "INVENTORY" or "INV" => "INV",
-                "GRAPPLE" or "HOOK" => "HOOK",
-                "QUICKMOUNT" or "MOUNT" => "MNT",
-                "QUICKHEAL" or "HEAL" => "HEAL",
-                "QUICKMANA" or "MANA" => "MANA",
-                "QUICKBUFF" or "BUFF" => "BUFF",
-                "SMARTCURSOR" or "SMART" => "SMRT",
-                _ => u.Length > 6 ? u.Substring(0, 6) : u
-            };
-        }
-
-        public static bool TryParseBinding(string binding, out SpecialBindingKind kind, out Keys key)
-        {
-            kind = SpecialBindingKind.None;
-            key = Keys.None;
-            if (string.IsNullOrWhiteSpace(binding))
-                return false;
-
-            string trimmed = binding.Trim();
-            string upper = trimmed.ToUpperInvariant();
-
-            switch (upper)
-            {
-                case "LMB":
-                case "MOUSELEFT":
-                case "LEFTCLICK":
-                    kind = SpecialBindingKind.MouseLeft;
-                    return true;
-                case "RMB":
-                case "MOUSERIGHT":
-                case "RIGHTCLICK":
-                    kind = SpecialBindingKind.MouseRight;
-                    return true;
-                case "MMB":
-                case "MOUSEMIDDLE":
-                case "MIDDLECLICK":
-                    kind = SpecialBindingKind.MouseMiddle;
-                    return true;
-                case "WHEELUP":
-                case "SCROLLUP":
-                    kind = SpecialBindingKind.WheelUp;
-                    return true;
-                case "WHEELDOWN":
-                case "SCROLLDOWN":
-                    kind = SpecialBindingKind.WheelDown;
-                    return true;
-                case "JUMP":
-                    kind = SpecialBindingKind.Jump;
-                    return true;
-                case "INV":
-                case "INVENTORY":
-                    kind = SpecialBindingKind.Inventory;
-                    return true;
-                case "HOOK":
-                case "GRAPPLE":
-                    kind = SpecialBindingKind.Grapple;
-                    return true;
-                case "MOUNT":
-                case "QUICKMOUNT":
-                    kind = SpecialBindingKind.QuickMount;
-                    return true;
-                case "HEAL":
-                case "QUICKHEAL":
-                    kind = SpecialBindingKind.QuickHeal;
-                    return true;
-                case "MANA":
-                case "QUICKMANA":
-                    kind = SpecialBindingKind.QuickMana;
-                    return true;
-                case "BUFF":
-                case "QUICKBUFF":
-                    kind = SpecialBindingKind.QuickBuff;
-                    return true;
-                case "SMART":
-                case "SMARTCURSOR":
-                    kind = SpecialBindingKind.SmartCursor;
-                    return true;
-            }
-
-            if (TryParseKey(trimmed, out key))
-            {
-                kind = SpecialBindingKind.Key;
-                return true;
-            }
-
-            return false;
         }
 
         public static bool TryParseKey(string keyName, out Keys key)
