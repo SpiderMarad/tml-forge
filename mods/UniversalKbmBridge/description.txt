@@ -1,0 +1,4 @@
+Universal KB/M Bridge (v0.5.1)
+Standalone touch & physical GamePad bridge for PC keyboard/mouse-only mods.
+v0.5.1 locks the clean PC KB/M HUD on screen when touching (blocking launcher mobile hotbar, extra map box, sidebar arrow, and building magnifier from popping back up) with enhanced /kbm probe diagnostics, plus the full v0.5.0 Touch Button Studio (add, rename, resize, keybind).
+  
