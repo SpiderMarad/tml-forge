@@ -23,10 +23,7 @@ namespace UniversalKbmBridge.Core
         ButtonRightClick,
         ButtonJump,
         ButtonCrouch,
-        ButtonExtra1,
-        ButtonExtra2,
-        ButtonExtra3,
-        ButtonExtra4
+        CustomButton
     }
 
     public readonly struct TouchFinger
@@ -70,13 +67,47 @@ namespace UniversalKbmBridge.Core
         }
     }
 
+    public readonly struct NormRect
+    {
+        public readonly float X;
+        public readonly float Y;
+        public readonly float W;
+        public readonly float H;
+
+        public NormRect(float x, float y, float w, float h)
+        {
+            X = x;
+            Y = y;
+            W = w;
+            H = h;
+        }
+
+        public bool Contains(float nx, float ny)
+        {
+            return nx >= X && nx <= X + W && ny >= Y && ny <= Y + H;
+        }
+
+        public Rectangle ToScreenRect(int screenW, int screenH)
+        {
+            return new Rectangle(
+                (int)(X * screenW),
+                (int)(Y * screenH),
+                System.Math.Max(1, (int)(W * screenW)),
+                System.Math.Max(1, (int)(H * screenH)));
+        }
+    }
+
     public sealed class VirtualKbmState
     {
         public BridgeMode Mode = BridgeMode.Passthrough;
 
+        // Freezes camera and clicks completely during EDIT mode so dragging buttons never spins 3D camera
+        public bool EditModeFreeze;
+
         // Emitted mouse buttons
         public bool MouseLeft;
         public bool MouseRight;
+        public bool MouseMiddle;
         public int ScrollDeltaStep;
 
         // Emitted relative look (this poll)
@@ -97,6 +128,14 @@ namespace UniversalKbmBridge.Core
         public bool KeyCrouch;
         public bool KeyInteract;
 
+        // Extra Terraria action triggers (bound via custom buttons)
+        public bool TriggerGrapple;
+        public bool TriggerMount;
+        public bool TriggerHeal;
+        public bool TriggerMana;
+        public bool TriggerBuff;
+        public bool TriggerSmartCursor;
+
         // Built-in Virtual WASD Joystick visual telemetry (normalized screen space)
         public bool JoystickActive;
         public float JoystickOriginNormX;
@@ -104,8 +143,9 @@ namespace UniversalKbmBridge.Core
         public float JoystickKnobX; // [-1..1]
         public float JoystickKnobY; // [-1..1]
 
-        // Dynamic custom keys emitted from Extra 1..4 buttons
-        public readonly List<Keys> ExtraKeys = new List<Keys>(4);
+        // Dynamic custom keys emitted from CustomButtons
+        public readonly List<Keys> ExtraKeys = new List<Keys>(8);
+        public readonly List<int> ActiveCustomButtonIndices = new List<int>(8);
 
         // Visual feedback for virtual touch overlay
         public bool BtnInvActive;
@@ -113,10 +153,6 @@ namespace UniversalKbmBridge.Core
         public bool BtnRightActive;
         public bool BtnJumpActive;
         public bool BtnCrouchActive;
-        public bool BtnExtra1Active;
-        public bool BtnExtra2Active;
-        public bool BtnExtra3Active;
-        public bool BtnExtra4Active;
 
         // Telemetry summary
         public string ActiveRolesSummary = "none";
@@ -128,14 +164,28 @@ namespace UniversalKbmBridge.Core
                 ExtraKeys.Add(key);
         }
 
+        public void MarkCustomActive(int idx)
+        {
+            if (idx >= 0 && !ActiveCustomButtonIndices.Contains(idx))
+                ActiveCustomButtonIndices.Add(idx);
+        }
+
+        public bool IsCustomActive(int idx)
+        {
+            return ActiveCustomButtonIndices.Contains(idx);
+        }
+
         public string BuildOutputSummary()
         {
+            if (EditModeFreeze)
+                return "EDIT-FREEZE (Camera Locked Safe)";
+
             char w = KeyW ? 'W' : '-';
             char a = KeyA ? 'A' : '-';
             char s = KeyS ? 'S' : '-';
             char d = KeyD ? 'D' : '-';
             string extra = ExtraKeys.Count > 0 ? $" +{string.Join(',', ExtraKeys)}" : "";
-            return $"L:{(MouseLeft ? 1 : 0)} R:{(MouseRight ? 1 : 0)} JMP:{(KeySpace ? 1 : 0)} CRCH:{(KeyCrouch ? 1 : 0)} {w}{a}{s}{d}{extra} d=({LookDeltaX:+0.0;-0.0;0.0},{LookDeltaY:+0.0;-0.0;0.0})";
+            return $"L:{(MouseLeft ? 1 : 0)} R:{(MouseRight ? 1 : 0)} M:{(MouseMiddle ? 1 : 0)} JMP:{(KeySpace ? 1 : 0)} CRCH:{(KeyCrouch ? 1 : 0)} {w}{a}{s}{d}{extra} d=({LookDeltaX:+0.0;-0.0;0.0},{LookDeltaY:+0.0;-0.0;0.0})";
         }
     }
 
