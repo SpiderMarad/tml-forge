@@ -421,7 +421,7 @@ namespace UniversalKbmBridge.UI
             DrawPill(sb, pixel, font, new Rectangle(x1, rowY, subW, subH), "EDIT", InputRouter.LayoutEditMode, new Color(250, 204, 21), 0.84f, 0.72f);
             DrawPill(sb, pixel, font, new Rectangle(x2, rowY, subW, subH), "HUD", LiveInputHud.Visible, new Color(56, 189, 248), 0.84f, 0.72f);
             DrawPill(sb, pixel, font, new Rectangle(x3, rowY, subW, subH), "LOCK", VirtualKbmEmitter.IsLockLatched, new Color(251, 146, 60), 0.84f, 0.72f);
-            DrawPill(sb, pixel, font, new Rectangle(x4, rowY, subW, subH), "HIDE", cfg.AutoHideLauncherOverlay, new Color(16, 185, 129), 0.84f, 0.72f);
+            DrawPill(sb, pixel, font, new Rectangle(x4, rowY, subW, subH), "HIDE", cfg.AutoHideLauncherOverlay || cfg.LockPcHudOnTouch, new Color(16, 185, 129), 0.84f, 0.72f);
         }
 
         private static void DrawBox(SpriteBatch sb, Texture2D pixel, Rectangle rect, Color fill, Color border, int bw)
