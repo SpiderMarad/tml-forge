@@ -1,0 +1,3 @@
+Universal KB/M Bridge (v0.3.0)
+Syncs Android multi-touch controls and physical GamePad controllers to PC keyboard/mouse-only mods.
+v0.3.0 adds 4 customizable Extra Touch Key buttons (hold or toggle), an on-screen Quick Dock (EDIT / HUD / LOCK), physical controller presets & analog response curves, toggle crouch, and automatic per-mod profiles.
