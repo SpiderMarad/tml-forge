@@ -25,6 +25,7 @@ namespace UniversalKbmBridge.Core
 
         // Latched software mouse-lock state (NEVER times out while idle in 3D!)
         private static bool _lockLatched;
+        private static bool _wasLockedBeforeUi;
         private static bool _manualUnlockRequested;
         private static long _lastSetPosTicks;
 
@@ -76,6 +77,7 @@ namespace UniversalKbmBridge.Core
         public static VirtualKbmState State => _state;
         public static Keys ActiveKeepAliveKey => _activeKeepAliveKey;
         public static bool IsLockLatched => _lockLatched;
+        public static bool WasLockedBeforeUi => _wasLockedBeforeUi;
         public static int LockCenterX => _lockCenterX;
         public static int LockCenterY => _lockCenterY;
         public static int VirtualLockOffsetX => _virtualLockCursorInitialized ? (_virtualLockCursorX - _lockCenterX) : 0;
@@ -195,11 +197,11 @@ namespace UniversalKbmBridge.Core
                     MonoModHooks.Add(kbGetState1, new Func<Func<PlayerIndex, KeyboardState>, PlayerIndex, KeyboardState>(Hook_KeyboardGetState1));
 
                 _hooksRegistered = true;
-                logger?.Info("UniversalKbmBridge v0.5.6: Registered latched Mouse & Keyboard virtual emitter hooks.");
+                logger?.Info("UniversalKbmBridge v0.5.7: Registered latched Mouse & Keyboard virtual emitter hooks.");
             }
             catch (Exception ex)
             {
-                logger?.Error($"UniversalKbmBridge v0.5.6: Failed to register emitter hooks: {ex}");
+                logger?.Error($"UniversalKbmBridge v0.5.7: Failed to register emitter hooks: {ex}");
             }
         }
 
@@ -217,6 +219,7 @@ namespace UniversalKbmBridge.Core
         {
             _state = new VirtualKbmState();
             _lockLatched = false;
+            _wasLockedBeforeUi = false;
             _manualUnlockRequested = false;
             _lastSetPosTicks = 0;
             _setPosWindowStartTicks = 0;
@@ -262,6 +265,8 @@ namespace UniversalKbmBridge.Core
                 bool uiOpen = RawInputCollector.IsUiOpen();
                 if (uiOpen)
                 {
+                    if (_lockLatched)
+                        _wasLockedBeforeUi = true;
                     _lockLatched = false;
                     _virtualLockCursorInitialized = false;
                     _manualUnlockRequested = false;
@@ -592,10 +597,11 @@ namespace UniversalKbmBridge.Core
                         raw.XButton2);
                 }
 
-                // In 2D Passthrough mode: suppress accidental raw mouse click when touching our joystick or buttons
-                if (_state.Mode == BridgeMode.Passthrough
-                    && (_state.JoystickActive || _state.BtnInvActive || _state.ActiveCustomButtonIndices.Count > 0)
-                    && !_state.MouseLeft)
+                // In MenuUi or 2D Passthrough mode: suppress accidental raw mouse click when touching INV, joystick, or buttons
+                if ((_state.Mode == BridgeMode.MenuUi && _state.BtnInvActive)
+                    || (_state.Mode == BridgeMode.Passthrough
+                        && (_state.JoystickActive || _state.BtnInvActive || _state.ActiveCustomButtonIndices.Count > 0)
+                        && !_state.MouseLeft))
                 {
                     return new MouseState(
                         raw.X,
