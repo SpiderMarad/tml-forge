@@ -54,6 +54,16 @@ namespace UniversalKbmBridge.Core
         private static PropertyInfo _mmsDrawingEditorHudProp;
         private static MethodInfo _mtisShowKeyboardMethod;
 
+        // Live MobileJoystickConfig.Instance handles (immune to JIT inlining)
+        private static PropertyInfo _mjcInstanceProp;
+        private static PropertyInfo _mjcUseMobileInvProp;
+        private static PropertyInfo _mjcUseMobileMapProp;
+        private static PropertyInfo _mjcHideControlsProp;
+        private static bool _mjcSavedOriginals;
+        private static bool _mjcOrigUseMobileInv;
+        private static bool _mjcOrigUseMobileMap;
+        private static bool _mjcOrigHideControls;
+
         // Safe reflection handle to nudge PlayerInput into Keyboard mode when ForceKbmInputMode is active
         private static PropertyInfo _currentInputModeProp;
         private static FieldInfo _currentInputModeField;
@@ -77,9 +87,10 @@ namespace UniversalKbmBridge.Core
                 if (!_suppressingNow && !_lockPcHudNow && ka == Keys.None)
                     return "off";
                 int ml = _directLauncherKbmHooked ? 1 : 0;
+                int cf = (_mjcInstanceProp != null && _mjcSavedOriginals) ? 1 : 0;
                 int tp = (_touchPanelHooked && _lockPcHudNow) ? 1 : 0;
-                if (_directLauncherKbmHooked)
-                    return $"ON (ML:{ml} TP:{tp} L:{_suppressedLayersCount})";
+                if (_directLauncherKbmHooked || cf == 1)
+                    return $"ON (ML:{ml} CF:{cf} TP:{tp} L:{_suppressedLayersCount})";
                 string kaTag = ka != Keys.None ? ka.ToString() : "off";
                 return $"ON (ML:0 KA:{kaTag} TP:{tp} L:{_suppressedLayersCount})";
             }
@@ -135,6 +146,11 @@ namespace UniversalKbmBridge.Core
             _mtiSetKbmActiveMethod = null;
             _mmsDrawingEditorHudProp = null;
             _mtisShowKeyboardMethod = null;
+            _mjcInstanceProp = null;
+            _mjcUseMobileInvProp = null;
+            _mjcUseMobileMapProp = null;
+            _mjcHideControlsProp = null;
+            _mjcSavedOriginals = false;
 
             CachePlayerInputModeSetter();
 
@@ -164,16 +180,17 @@ namespace UniversalKbmBridge.Core
                     }
                 }
 
-                logger?.Info($"UniversalKbmBridge v0.5.5: LauncherOverlaySuppressor DirectML={_directLauncherKbmHooked}, TouchPanelHook={_touchPanelHooked}, scanned {_launcherAssemblies.Count} launcher asm(s), hooked {_hookedTargets.Count} target(s).");
+                logger?.Info($"UniversalKbmBridge v0.5.6: LauncherOverlaySuppressor DirectML={_directLauncherKbmHooked}, TouchPanelHook={_touchPanelHooked}, scanned {_launcherAssemblies.Count} launcher asm(s), hooked {_hookedTargets.Count} target(s).");
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.5.5: LauncherOverlaySuppressor load warning: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.5.6: LauncherOverlaySuppressor load warning: {ex.Message}");
             }
         }
 
         public static void Unload()
         {
+            EnforceMobileConfigOverrides(false);
             RestoreBoolToggles();
             _suppressingNow = false;
             _lockPcHudNow = false;
@@ -216,7 +233,9 @@ namespace UniversalKbmBridge.Core
                 ApplyBoolToggles(true);
             }
 
-            if (wantLockPcHud && !IsLauncherHudEditorOpen())
+            bool enforceNow = wantLockPcHud && !IsLauncherHudEditorOpen();
+            EnforceMobileConfigOverrides(enforceNow);
+            if (enforceNow)
                 EnforceMobileTouchKbmState();
 
             if (wantForceKbm)
@@ -229,8 +248,10 @@ namespace UniversalKbmBridge.Core
             _matchedLayers.Clear();
             _suppressedLayersCount = 0;
 
-            // Re-assert PC keyboard mode & MobileTouchInput flags right before interface drawing
-            if (_lockPcHudNow && !IsLauncherHudEditorOpen())
+            // Re-assert PC keyboard mode, live MobileJoystickConfig overrides & MobileTouchInput flags right before interface drawing
+            bool enforceNow = _lockPcHudNow && !IsLauncherHudEditorOpen();
+            EnforceMobileConfigOverrides(enforceNow);
+            if (enforceNow)
                 EnforceMobileTouchKbmState();
             if (_suppressingNow && _boolToggles.Count > 0)
                 ApplyBoolToggles(true);
@@ -267,7 +288,7 @@ namespace UniversalKbmBridge.Core
 
         public static void PrintProbeReport(bool verbose = false)
         {
-            Main.NewText($"[KBM Probe v0.5.5] Suppress={StatusSummary} | NativeKB={(CanShowNativeKeyboard ? "OK" : "n/a")}", new Color(56, 189, 248));
+            Main.NewText($"[KBM Probe v0.5.6] Suppress={StatusSummary} | NativeKB={(CanShowNativeKeyboard ? "OK" : "n/a")}", new Color(56, 189, 248));
             Main.NewText($"  Launcher Asms ({_launcherAssemblies.Count}): {(_launcherAssemblies.Count > 0 ? string.Join(", ", _launcherAssemblies) : "none matched")}", new Color(203, 213, 225));
             Main.NewText($"  Matched Layers ({_matchedLayers.Count}): {(_matchedLayers.Count > 0 ? string.Join(", ", _matchedLayers) : "none")}", new Color(110, 231, 183));
             Main.NewText($"  Hooked Targets ({_hookedTargets.Count}): {(_hookedTargets.Count > 0 ? string.Join(", ", _hookedTargets) : "none")}", new Color(250, 204, 21));
@@ -309,6 +330,71 @@ namespace UniversalKbmBridge.Core
             }
         }
 
+        private static void CacheMobileConfigMembers(Assembly asm)
+        {
+            const BindingFlags anyStatic = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+            const BindingFlags anyInst = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+
+            Type mjcType = asm.GetType("MobileJoystick.MobileJoystickConfig");
+            if (mjcType == null)
+                return;
+
+            _mjcInstanceProp = mjcType.GetProperty("Instance", anyStatic);
+            _mjcUseMobileInvProp = mjcType.GetProperty("UseMobileInventory", anyInst);
+            _mjcUseMobileMapProp = mjcType.GetProperty("UseMobileMinimap", anyInst);
+            _mjcHideControlsProp = mjcType.GetProperty("HideGameControls", anyInst);
+
+            if (_mjcInstanceProp != null)
+                _hookedTargets.Add("MobileJoystickConfig.Instance");
+        }
+
+        private static void EnforceMobileConfigOverrides(bool suppress)
+        {
+            if (_mjcInstanceProp == null)
+                return;
+
+            try
+            {
+                object cfgObj = _mjcInstanceProp.GetValue(null);
+                if (cfgObj == null)
+                    return;
+
+                if (suppress)
+                {
+                    if (!_mjcSavedOriginals)
+                    {
+                        _mjcOrigUseMobileInv = (bool)(_mjcUseMobileInvProp?.GetValue(cfgObj) ?? true);
+                        _mjcOrigUseMobileMap = (bool)(_mjcUseMobileMapProp?.GetValue(cfgObj) ?? true);
+                        _mjcOrigHideControls = (bool)(_mjcHideControlsProp?.GetValue(cfgObj) ?? false);
+                        _mjcSavedOriginals = true;
+                    }
+
+                    if (_mjcUseMobileInvProp?.CanWrite == true && (bool)(_mjcUseMobileInvProp.GetValue(cfgObj) ?? true))
+                        _mjcUseMobileInvProp.SetValue(cfgObj, false);
+
+                    if (_mjcUseMobileMapProp?.CanWrite == true && (bool)(_mjcUseMobileMapProp.GetValue(cfgObj) ?? true))
+                        _mjcUseMobileMapProp.SetValue(cfgObj, false);
+
+                    if (_mjcHideControlsProp?.CanWrite == true && !(bool)(_mjcHideControlsProp.GetValue(cfgObj) ?? false))
+                        _mjcHideControlsProp.SetValue(cfgObj, true);
+                }
+                else if (_mjcSavedOriginals)
+                {
+                    if (_mjcUseMobileInvProp?.CanWrite == true)
+                        _mjcUseMobileInvProp.SetValue(cfgObj, _mjcOrigUseMobileInv);
+                    if (_mjcUseMobileMapProp?.CanWrite == true)
+                        _mjcUseMobileMapProp.SetValue(cfgObj, _mjcOrigUseMobileMap);
+                    if (_mjcHideControlsProp?.CanWrite == true)
+                        _mjcHideControlsProp.SetValue(cfgObj, _mjcOrigHideControls);
+                    _mjcSavedOriginals = false;
+                }
+            }
+            catch
+            {
+                // Keep gameplay safe if config instance is unavailable
+            }
+        }
+
         private static void EnforceMobileTouchKbmState()
         {
             try
@@ -342,6 +428,9 @@ namespace UniversalKbmBridge.Core
                         _mtiUsingKbmProp.SetValue(null, true);
                     }
                 }
+
+                if (_lockPcHudNow && !Main.gameMenu)
+                    AppContext.SetSwitch("MobileLauncher.ShowMouseCursor", RawInputCollector.IsUiOpen() || !VirtualKbmEmitter.IsLockLatched);
             }
             catch
             {
@@ -364,6 +453,9 @@ namespace UniversalKbmBridge.Core
                 Type mtisType = asm.GetType("MobileJoystick.MobileTextInputSystem");
                 if (mtisType != null)
                     _mtisShowKeyboardMethod = mtisType.GetMethod("ShowKeyboard", anyStatic, null, Type.EmptyTypes, null);
+
+                // 0c. Cache live MobileJoystickConfig.Instance properties (100% immune to JIT inlining)
+                CacheMobileConfigMembers(asm);
 
                 // 1. Hook MobileJoystick.MobileTouchInput — root cause of the single-frame mobile HUD flash on tap!
                 //    Because OnTouch records raw contacts into scratchPresses, HasRawContacts becomes true on every tap,
@@ -498,7 +590,7 @@ namespace UniversalKbmBridge.Core
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.5.5: MobileLauncher.Gameplay targeted hook warning: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.5.6: MobileLauncher.Gameplay targeted hook warning: {ex.Message}");
             }
         }
 
@@ -606,7 +698,7 @@ namespace UniversalKbmBridge.Core
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.5.5: TouchPanel.GetState hook skipped: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.5.6: TouchPanel.GetState hook skipped: {ex.Message}");
                 return false;
             }
         }
