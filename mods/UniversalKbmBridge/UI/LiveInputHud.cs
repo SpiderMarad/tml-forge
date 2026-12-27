@@ -60,14 +60,14 @@ namespace UniversalKbmBridge.UI
             };
 
             string lockText = s.LockLatched
-                ? $"LATCHED ({s.LockCenterX},{s.LockCenterY}) {s.SetPosCallsPerSec}/s"
+                ? $"LATCHED ({s.LockCenterX},{s.LockCenterY}) v=({VirtualKbmEmitter.VirtualLockOffsetX:+0;-0;0},{VirtualKbmEmitter.VirtualLockOffsetY:+0;-0;0}) {s.SetPosCallsPerSec}/s"
                 : "idle";
 
             string presetTag = cfg != null ? cfg.ControllerPreset.ToString() : "Standard";
 
             var lines = new List<(string Text, Color Color)>(20)
             {
-                ($"[Universal KB/M Bridge v0.5.4]  {modeTag}  |  Hide: {LauncherOverlaySuppressor.StatusSummary}", new Color(56, 189, 248)),
+                ($"[Universal KB/M Bridge v0.5.5]  {modeTag}  |  Hide: {LauncherOverlaySuppressor.StatusSummary}", new Color(56, 189, 248)),
                 ($"Out   : {v.BuildOutputSummary()}", (v.MouseLeft || v.MouseRight || v.KeySpace || v.JoystickActive || v.ExtraKeys.Count > 0) ? new Color(110, 231, 183) : new Color(226, 232, 240)),
                 ($"Roles : {v.ActiveRolesSummary}  |  Lock: {lockText}",
                     s.LockLatched ? new Color(251, 146, 60) : new Color(148, 163, 184)),
