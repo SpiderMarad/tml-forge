@@ -1,3 +1,3 @@
-Universal KB/M Bridge (v0.5.6)
+Universal KB/M Bridge (v0.5.7)
 Standalone touch & physical GamePad bridge for PC keyboard/mouse-only mods.
-v0.5.6 overrides MobileJoystickConfig.Instance (UseMobileInventory, UseMobileMinimap, HideGameControls) while HIDE is active so red Mobile Inventory/joystick never takes over when tapping Inventory, auto re-latches 3D LOCK immediately after closing Inventory via optional TerraVoxel CursorLocked probe, and hides the launcher mouse cursor while locked.
+v0.5.7 fixes Hide flipping OFF when opening Inventory (replaces stale Main.InGameUI.IsVisible check with Main.inFancyUI and preserves HIDE across Inventory even if AutoHideOnlyInLockMode is saved true), keeping Blue PC Inventory locked with zero Red Mobile Inventory/joystick popup, and keeps the INV button visible & tappable to close PC Inventory in one tap.
