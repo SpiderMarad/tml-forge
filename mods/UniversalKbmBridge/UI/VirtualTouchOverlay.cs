@@ -115,7 +115,17 @@ namespace UniversalKbmBridge.UI
             }
 
             if (RawInputCollector.IsUiOpen())
+            {
+                if (Main.playerInventory && !Main.ingameOptionsWindow && !Main.inFancyUI
+                    && cfg.EnableTouchBridge && cfg.ShowVirtualButtons && cfg.EnableInventoryButton
+                    && cfg.VirtualButtonOpacity > 0.01f)
+                {
+                    float invBaseR = Math.Max(26f, Main.screenHeight * cfg.ButtonRadiusScale);
+                    int rInvOpen = ScaledRadius(invBaseR * 0.84f, cfg.InventoryScale);
+                    DrawTouchButton(sb, pixel, font, cfg.InventoryX, cfg.InventoryY, rInvOpen, "INV", "CLOSE", true, false, false, new Color(56, 189, 248), Math.Max(0.75f, cfg.VirtualButtonOpacity));
+                }
                 return true;
+            }
 
             // 2. Draw compact Quick Dock pill (KBM -> EDIT | HUD | LOCK | HIDE)
             if (cfg.EnableTouchBridge && cfg.ShowQuickDock)
