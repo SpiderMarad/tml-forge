@@ -1,0 +1,3 @@
+Universal KB/M Bridge (v0.5.4)
+Standalone touch & physical GamePad bridge for PC keyboard/mouse-only mods.
+v0.5.4 directly hooks MobileLauncher.Gameplay's MobileTouchInput (ReadFallbackKeyboardMouse, FinalizeNormalizedContacts, SetKeyboardMouseActive) and MobileJoystickInput (AutoHiddenForKeyboardMouse, ShouldUseControls) to permanently lock PC KB/M HUD & PC Inventory with zero mobile HUD flashing on tap, plus adds native Keyboard (KB) action support via MobileTextInputSystem.ShowKeyboard.
