@@ -107,7 +107,7 @@ namespace UniversalKbmBridge
         public override CommandType Type => CommandType.Chat;
         public override string Command => "kbm";
         public override string Usage => "/kbm [edit|add|rename|resize|bind|del|list|hud|hide|probe|reset]";
-        public override string Description => "Control Universal KB/M Bridge v0.5.6 (add/rename/resize/bind custom touch buttons, edit studio, auto-hide).";
+        public override string Description => "Control Universal KB/M Bridge v0.5.7 (add/rename/resize/bind custom touch buttons, edit studio, auto-hide).";
 
         public override void Action(CommandCaller caller, string input, string[] args)
         {
@@ -198,6 +198,8 @@ namespace UniversalKbmBridge
 
                         cfg.AutoHideLauncherOverlay = nextHide;
                         cfg.LockPcHudOnTouch = nextHide;
+                        if (nextHide)
+                            cfg.AutoHideOnlyInLockMode = false;
                         InputRouter.SaveConfigNow(cfg);
                         Main.NewText($"PC HUD Lock & Launcher Auto-Hide: {(nextHide ? "ON" : "OFF")}", new Color(110, 231, 183));
                     }
@@ -241,7 +243,7 @@ namespace UniversalKbmBridge
 
                 default:
                     int btnCount = cfg?.CustomButtons?.Count ?? 0;
-                    Main.NewText($"Universal KB/M Bridge v0.5.6 | Mode={VirtualKbmEmitter.State.Mode} | CustomBtns={btnCount} | Hide={LauncherOverlaySuppressor.StatusSummary}", new Color(56, 189, 248));
+                    Main.NewText($"Universal KB/M Bridge v0.5.7 | Mode={VirtualKbmEmitter.State.Mode} | CustomBtns={btnCount} | Hide={LauncherOverlaySuppressor.StatusSummary}", new Color(56, 189, 248));
                     Main.NewText("Commands: /kbm [edit|add <Name> <Key> [size] [toggle]|rename <#> <Name>|resize <#|lmb|stick> <0.5-2.2>|bind <#> <Key>|del <#>|list]", new Color(148, 163, 184));
                     break;
             }
