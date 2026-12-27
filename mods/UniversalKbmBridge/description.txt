@@ -1,3 +1,0 @@
-Universal KB/M Bridge (v0.5.2)
-Standalone touch & physical GamePad bridge for PC keyboard/mouse-only mods.
-v0.5.2 adds a safe PC Keyboard Keep-Alive pulse (F23/F24) to LockPcHudOnTouch so tML Pocket Launcher stays permanently in clean PC HUD & PC Inventory mode even when idle, tapping buttons, or using EDIT Studio (automatically paused in Settings, Controls, Chat, and text inputs).
