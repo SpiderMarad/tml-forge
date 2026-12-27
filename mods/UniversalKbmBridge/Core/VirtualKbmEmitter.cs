@@ -25,7 +25,14 @@ namespace UniversalKbmBridge.Core
 
         // Latched software mouse-lock state (NEVER times out while idle in 3D!)
         private static bool _lockLatched;
+        private static bool _manualUnlockRequested;
         private static long _lastSetPosTicks;
+
+        // Optional reflection cache for TerraVoxel 3D cursor-lock state (zero hard dependency)
+        private static bool _tvProbed;
+        private static PropertyInfo _tvActiveProp;
+        private static PropertyInfo _tvGameProp;
+        private static PropertyInfo _tvCursorLockedProp;
         private static int _lockCenterX = 640;
         private static int _lockCenterY = 360;
         private static long _setPosWindowStartTicks;
@@ -97,10 +104,12 @@ namespace UniversalKbmBridge.Core
         {
             if (_lockLatched)
             {
+                _manualUnlockRequested = true;
                 ForceUnlock();
                 return;
             }
 
+            _manualUnlockRequested = false;
             int backW = Main.instance?.GraphicsDevice?.PresentationParameters?.BackBufferWidth ?? Main.screenWidth;
             int backH = Main.instance?.GraphicsDevice?.PresentationParameters?.BackBufferHeight ?? Main.screenHeight;
             _lockCenterX = Math.Max(1, backW / 2);
@@ -186,17 +195,21 @@ namespace UniversalKbmBridge.Core
                     MonoModHooks.Add(kbGetState1, new Func<Func<PlayerIndex, KeyboardState>, PlayerIndex, KeyboardState>(Hook_KeyboardGetState1));
 
                 _hooksRegistered = true;
-                logger?.Info("UniversalKbmBridge v0.5.5: Registered latched Mouse & Keyboard virtual emitter hooks.");
+                logger?.Info("UniversalKbmBridge v0.5.6: Registered latched Mouse & Keyboard virtual emitter hooks.");
             }
             catch (Exception ex)
             {
-                logger?.Error($"UniversalKbmBridge v0.5.5: Failed to register emitter hooks: {ex}");
+                logger?.Error($"UniversalKbmBridge v0.5.6: Failed to register emitter hooks: {ex}");
             }
         }
 
         public static void Unload()
         {
             _hooksRegistered = false;
+            _tvProbed = false;
+            _tvActiveProp = null;
+            _tvGameProp = null;
+            _tvCursorLockedProp = null;
             Reset();
         }
 
@@ -204,6 +217,7 @@ namespace UniversalKbmBridge.Core
         {
             _state = new VirtualKbmState();
             _lockLatched = false;
+            _manualUnlockRequested = false;
             _lastSetPosTicks = 0;
             _setPosWindowStartTicks = 0;
             _setPosWindowCount = 0;
@@ -243,11 +257,26 @@ namespace UniversalKbmBridge.Core
             {
                 _lastPumpTicks = now;
 
-                // Release cursor-lock latch cleanly whenever any game UI / menu opens
-                if (RawInputCollector.IsUiOpen())
+                // Release cursor-lock latch cleanly whenever any game UI / menu opens;
+                // immediately re-latch when UI closes if an external 3D mod (e.g. TerraVoxel) has CursorLocked active.
+                bool uiOpen = RawInputCollector.IsUiOpen();
+                if (uiOpen)
                 {
                     _lockLatched = false;
                     _virtualLockCursorInitialized = false;
+                    _manualUnlockRequested = false;
+                }
+                else if (!_lockLatched && !_manualUnlockRequested && IsExternal3DCursorLocked())
+                {
+                    int backW = Main.instance?.GraphicsDevice?.PresentationParameters?.BackBufferWidth ?? Main.screenWidth;
+                    int backH = Main.instance?.GraphicsDevice?.PresentationParameters?.BackBufferHeight ?? Main.screenHeight;
+                    _lockCenterX = Math.Max(1, backW / 2);
+                    _lockCenterY = Math.Max(1, backH / 2);
+                    _virtualLockCursorX = _lockCenterX;
+                    _virtualLockCursorY = _lockCenterY;
+                    _virtualLockCursorInitialized = true;
+                    _lockLatched = true;
+                    _lastSetPosTicks = now;
                 }
 
                 // 1. Capture strictly unhooked raw hardware inputs
@@ -265,6 +294,10 @@ namespace UniversalKbmBridge.Core
                 UpdateState(virtualState, cfg);
                 ApplyTerrariaTriggers();
                 LauncherOverlaySuppressor.UpdateSuppressionState(cfg, snapshot, virtualState);
+
+                // 5. Keep launcher mouse cursor visible in Inventory/menus and hidden while 3D cursor lock is latched
+                if (cfg != null && cfg.EnableBridge && cfg.LockPcHudOnTouch && !Main.gameMenu)
+                    AppContext.SetSwitch("MobileLauncher.ShowMouseCursor", uiOpen || !_lockLatched);
             }
             catch
             {
@@ -273,6 +306,46 @@ namespace UniversalKbmBridge.Core
             finally
             {
                 _inPump = false;
+            }
+        }
+
+        private static bool IsExternal3DCursorLocked()
+        {
+            if (!_tvProbed)
+            {
+                _tvProbed = true;
+                try
+                {
+                    if (ModLoader.TryGetMod("TerraVoxel", out Mod tvMod))
+                    {
+                        Type vsType = tvMod.Code?.GetType("TerraVoxel.Core.VoxelSystem");
+                        Type vgType = tvMod.Code?.GetType("TerraVoxel.Core.VoxelGame");
+                        const BindingFlags st = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+                        const BindingFlags inst = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+                        _tvActiveProp = vsType?.GetProperty("Active", st);
+                        _tvGameProp = vsType?.GetProperty("Game", st);
+                        _tvCursorLockedProp = vgType?.GetProperty("CursorLocked", inst);
+                    }
+                }
+                catch
+                {
+                    // Zero hard dependency if TerraVoxel is not installed
+                }
+            }
+
+            if (_tvActiveProp == null || _tvGameProp == null || _tvCursorLockedProp == null)
+                return false;
+
+            try
+            {
+                if (!(bool)(_tvActiveProp.GetValue(null) ?? false))
+                    return false;
+                object game = _tvGameProp.GetValue(null);
+                return game != null && (bool)(_tvCursorLockedProp.GetValue(game) ?? false);
+            }
+            catch
+            {
+                return false;
             }
         }
 
@@ -386,6 +459,7 @@ namespace UniversalKbmBridge.Core
                 if (nearCenter && !RawInputCollector.IsUiOpen())
                 {
                     bool newlyLatched = !_lockLatched;
+                    _manualUnlockRequested = false;
                     _lockLatched = true;
                     _lockCenterX = x;
                     _lockCenterY = y;
