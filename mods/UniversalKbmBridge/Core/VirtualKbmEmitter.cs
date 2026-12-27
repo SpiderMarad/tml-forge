@@ -32,11 +32,13 @@ namespace UniversalKbmBridge.Core
         private static int _setPosWindowCount;
         private static int _setPosPerSec;
 
-        // Sub-pixel relative look accumulators (consumed ONLY when Mouse.SetPosition fires)
+        // Sub-pixel relative look accumulators + persistent virtual lock cursor
+        // Supports BOTH classic per-frame Mouse.SetPosition mods AND TerraVoxel v0.1.137+ 48px-box MouseLook
         private static float _pendingLookX;
         private static float _pendingLookY;
-        private static int _lastEmittedIntX;
-        private static int _lastEmittedIntY;
+        private static int _virtualLockCursorX = 640;
+        private static int _virtualLockCursorY = 360;
+        private static bool _virtualLockCursorInitialized;
         private static long _lastLookInputTicks;
         private static int _virtualScrollOffset;
 
@@ -69,6 +71,8 @@ namespace UniversalKbmBridge.Core
         public static bool IsLockLatched => _lockLatched;
         public static int LockCenterX => _lockCenterX;
         public static int LockCenterY => _lockCenterY;
+        public static int VirtualLockOffsetX => _virtualLockCursorInitialized ? (_virtualLockCursorX - _lockCenterX) : 0;
+        public static int VirtualLockOffsetY => _virtualLockCursorInitialized ? (_virtualLockCursorY - _lockCenterY) : 0;
 
         public static int SetPosCallsPerSec
         {
@@ -86,8 +90,7 @@ namespace UniversalKbmBridge.Core
             _lockLatched = false;
             _pendingLookX = 0f;
             _pendingLookY = 0f;
-            _lastEmittedIntX = 0;
-            _lastEmittedIntY = 0;
+            _virtualLockCursorInitialized = false;
         }
 
         public static void ToggleManualLock()
@@ -102,6 +105,9 @@ namespace UniversalKbmBridge.Core
             int backH = Main.instance?.GraphicsDevice?.PresentationParameters?.BackBufferHeight ?? Main.screenHeight;
             _lockCenterX = Math.Max(1, backW / 2);
             _lockCenterY = Math.Max(1, backH / 2);
+            _virtualLockCursorX = _lockCenterX;
+            _virtualLockCursorY = _lockCenterY;
+            _virtualLockCursorInitialized = true;
             _lockLatched = true;
             _lastSetPosTicks = Stopwatch.GetTimestamp();
         }
@@ -180,11 +186,11 @@ namespace UniversalKbmBridge.Core
                     MonoModHooks.Add(kbGetState1, new Func<Func<PlayerIndex, KeyboardState>, PlayerIndex, KeyboardState>(Hook_KeyboardGetState1));
 
                 _hooksRegistered = true;
-                logger?.Info("UniversalKbmBridge v0.5.4: Registered latched Mouse & Keyboard virtual emitter hooks.");
+                logger?.Info("UniversalKbmBridge v0.5.5: Registered latched Mouse & Keyboard virtual emitter hooks.");
             }
             catch (Exception ex)
             {
-                logger?.Error($"UniversalKbmBridge v0.5.4: Failed to register emitter hooks: {ex}");
+                logger?.Error($"UniversalKbmBridge v0.5.5: Failed to register emitter hooks: {ex}");
             }
         }
 
@@ -204,8 +210,9 @@ namespace UniversalKbmBridge.Core
             _setPosPerSec = 0;
             _pendingLookX = 0f;
             _pendingLookY = 0f;
-            _lastEmittedIntX = 0;
-            _lastEmittedIntY = 0;
+            _virtualLockCursorX = 640;
+            _virtualLockCursorY = 360;
+            _virtualLockCursorInitialized = false;
             _lastLookInputTicks = 0;
             _virtualScrollOffset = 0;
             _weAssertedJump = _weAssertedW = _weAssertedS = _weAssertedA = _weAssertedD = false;
@@ -238,7 +245,10 @@ namespace UniversalKbmBridge.Core
 
                 // Release cursor-lock latch cleanly whenever any game UI / menu opens
                 if (RawInputCollector.IsUiOpen())
+                {
                     _lockLatched = false;
+                    _virtualLockCursorInitialized = false;
+                }
 
                 // 1. Capture strictly unhooked raw hardware inputs
                 RawInputSnapshot snapshot = RawInputCollector.CaptureFrame();
@@ -278,27 +288,25 @@ namespace UniversalKbmBridge.Core
             {
                 _pendingLookX = 0f;
                 _pendingLookY = 0f;
-                _lastEmittedIntX = 0;
-                _lastEmittedIntY = 0;
                 return;
             }
 
-            float maxTurn = Math.Max(4f, cfg.MaxTurnPixelsPerFrame);
+            // Clamp per-step delta safely, while allowing full accumulation into persistent virtual cursor
+            float maxStep = Math.Max(8f, cfg.MaxTurnPixelsPerFrame * 2.5f);
             if (_state.LookDeltaX != 0f || _state.LookDeltaY != 0f)
             {
-                _pendingLookX = Math.Clamp(_pendingLookX + _state.LookDeltaX, -maxTurn, maxTurn);
-                _pendingLookY = Math.Clamp(_pendingLookY + _state.LookDeltaY, -maxTurn, maxTurn);
+                _pendingLookX = Math.Clamp(_pendingLookX + _state.LookDeltaX, -maxStep, maxStep);
+                _pendingLookY = Math.Clamp(_pendingLookY + _state.LookDeltaY, -maxStep, maxStep);
                 _lastLookInputTicks = now;
             }
             else if (_lastLookInputTicks > 0)
             {
+                // Clear only tiny sub-pixel remainder (<1px) after idle; NEVER snap _virtualLockCursor back to center
                 double idleMs = (now - _lastLookInputTicks) * 1000.0 / Stopwatch.Frequency;
                 if (idleMs > 180.0)
                 {
                     _pendingLookX = 0f;
                     _pendingLookY = 0f;
-                    _lastEmittedIntX = 0;
-                    _lastEmittedIntY = 0;
                 }
             }
         }
@@ -381,6 +389,10 @@ namespace UniversalKbmBridge.Core
                     _lockLatched = true;
                     _lockCenterX = x;
                     _lockCenterY = y;
+                    // Sync persistent virtual lock cursor to the exact recenter coordinates requested by the mod
+                    _virtualLockCursorX = x;
+                    _virtualLockCursorY = y;
+                    _virtualLockCursorInitialized = true;
 
                     if (newlyLatched && (cfg == null || cfg.ObserveMouseLockCalls))
                         RawInputCollector.PushExternalEvent(now, $"Lock LATCHED ({x},{y})", new Color(251, 146, 60));
@@ -398,15 +410,6 @@ namespace UniversalKbmBridge.Core
                     _setPosPerSec = _setPosWindowCount;
                     _setPosWindowCount = 0;
                     _setPosWindowStartTicks = now;
-                }
-
-                // Mod just read Mouse.GetState() and recentered the cursor: consume emitted integer delta
-                if (_lastEmittedIntX != 0 || _lastEmittedIntY != 0)
-                {
-                    _pendingLookX -= _lastEmittedIntX;
-                    _pendingLookY -= _lastEmittedIntY;
-                    _lastEmittedIntX = 0;
-                    _lastEmittedIntY = 0;
                 }
             }
             catch
@@ -436,14 +439,12 @@ namespace UniversalKbmBridge.Core
                 if (_state == null)
                     return raw;
 
-                // CRITICAL FIX: While in EDIT mode, hold cursor frozen at lock center with all clicks Released
-                // so dragging/resizing buttons NEVER spins the 3D camera or swings items!
+                // CRITICAL FIX: While in EDIT mode, hold cursor frozen at its current virtual position with all clicks Released
+                // so dragging/resizing buttons NEVER spins the 3D camera, swings items, or causes a jump on exit!
                 if (_state.EditModeFreeze)
                 {
-                    _lastEmittedIntX = 0;
-                    _lastEmittedIntY = 0;
-                    int fx = _lockLatched ? _lockCenterX : raw.X;
-                    int fy = _lockLatched ? _lockCenterY : raw.Y;
+                    int fx = _lockLatched ? (_virtualLockCursorInitialized ? _virtualLockCursorX : _lockCenterX) : raw.X;
+                    int fy = _lockLatched ? (_virtualLockCursorInitialized ? _virtualLockCursorY : _lockCenterY) : raw.Y;
                     return new MouseState(
                         fx,
                         fy,
@@ -457,10 +458,31 @@ namespace UniversalKbmBridge.Core
 
                 if (_state.Mode == BridgeMode.RelativeLock)
                 {
-                    int dx = (int)MathF.Round(_pendingLookX);
-                    int dy = (int)MathF.Round(_pendingLookY);
-                    _lastEmittedIntX = dx;
-                    _lastEmittedIntY = dy;
+                    if (!_virtualLockCursorInitialized)
+                    {
+                        _virtualLockCursorX = _lockCenterX;
+                        _virtualLockCursorY = _lockCenterY;
+                        _virtualLockCursorInitialized = true;
+                    }
+
+                    // Consume integer look delta into persistent virtual cursor so both:
+                    //  (a) TerraVoxel v0.1.137+ MouseLook (recenter only when |pos - center| > 48px)
+                    //  (b) Classic 3D mods (recenter every frame via Mouse.SetPosition)
+                    // read exact relative deltas with zero snap-back and infinite 360-degree turn!
+                    int maxEmit = Math.Max(4, cfg.MaxTurnPixelsPerFrame);
+                    int dx = Math.Clamp((int)MathF.Round(_pendingLookX), -maxEmit, maxEmit);
+                    int dy = Math.Clamp((int)MathF.Round(_pendingLookY), -maxEmit, maxEmit);
+
+                    if (dx != 0 || dy != 0)
+                    {
+                        _pendingLookX -= dx;
+                        _pendingLookY -= dy;
+
+                        int backW = Math.Max(64, Main.instance?.GraphicsDevice?.PresentationParameters?.BackBufferWidth ?? Main.screenWidth);
+                        int backH = Math.Max(64, Main.instance?.GraphicsDevice?.PresentationParameters?.BackBufferHeight ?? Main.screenHeight);
+                        _virtualLockCursorX = Math.Clamp(_virtualLockCursorX + dx, 4, backW - 5);
+                        _virtualLockCursorY = Math.Clamp(_virtualLockCursorY + dy, 4, backH - 5);
+                    }
 
                     // Block BOTH raw LeftButton and raw RightButton from mobile touch adapter in 3D lock mode
                     bool blockRawButtons = cfg.BlockRawTouchButtonsInLockMode;
@@ -469,8 +491,8 @@ namespace UniversalKbmBridge.Core
                     bool midPressed = _state.MouseMiddle || raw.MiddleButton == ButtonState.Pressed;
 
                     return new MouseState(
-                        _lockCenterX + dx,
-                        _lockCenterY + dy,
+                        _virtualLockCursorX,
+                        _virtualLockCursorY,
                         raw.ScrollWheelValue + _virtualScrollOffset,
                         leftPressed ? ButtonState.Pressed : ButtonState.Released,
                         midPressed ? ButtonState.Pressed : ButtonState.Released,
