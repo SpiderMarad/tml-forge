@@ -105,7 +105,7 @@ namespace UniversalKbmBridge.Core
             return Main.gameMenu
                 || Main.playerInventory
                 || Main.ingameOptionsWindow
-                || Main.InGameUI?.IsVisible == true
+                || Main.inFancyUI
                 || Main.drawingPlayerChat
                 || Main.editSign
                 || Main.editChest
@@ -118,7 +118,7 @@ namespace UniversalKbmBridge.Core
         {
             return !Main.gameMenu
                 && !Main.ingameOptionsWindow
-                && Main.InGameUI?.IsVisible != true
+                && !Main.inFancyUI
                 && !Main.drawingPlayerChat
                 && !Main.editSign
                 && !Main.editChest
