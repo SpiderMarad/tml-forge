@@ -1,3 +1,3 @@
-Universal KB/M Bridge (v0.5.4)
+Universal KB/M Bridge (v0.5.5)
 Standalone touch & physical GamePad bridge for PC keyboard/mouse-only mods.
-v0.5.4 directly hooks MobileLauncher.Gameplay's MobileTouchInput (ReadFallbackKeyboardMouse, FinalizeNormalizedContacts, SetKeyboardMouseActive) and MobileJoystickInput (AutoHiddenForKeyboardMouse, ShouldUseControls) to permanently lock PC KB/M HUD & PC Inventory with zero mobile HUD flashing on tap, plus adds native Keyboard (KB) action support via MobileTextInputSystem.ShowKeyboard.
+v0.5.5 fixes 3D camera look for TerraVoxel v0.1.137+ (new 48px-box MouseLook that only calls Mouse.SetPosition when crossing +/-48px) by replacing stateless center-offset emission with a persistent virtual relative cursor that never snaps back on idle while staying 100% compatible with classic per-frame recenter 3D mods.
