@@ -1,3 +1,0 @@
-Universal KB/M Bridge (v0.5.3)
-Standalone touch & physical GamePad bridge for PC keyboard/mouse-only mods.
-v0.5.3 adds direct touch-to-select on Terraria's 10-slot PC hotbar (works in both 3D lock & 2D), fixes WHL+/WHL- custom buttons to cycle hotbar slots directly, and upgrades PC KB/M Keep-Alive to per-tick F23/F24 alternation to eliminate the 220ms mobile HUD flash on tap.
