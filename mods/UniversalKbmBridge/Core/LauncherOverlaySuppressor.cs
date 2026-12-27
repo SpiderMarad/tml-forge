@@ -1,0 +1,850 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using log4net;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
+using Terraria;
+using Terraria.GameInput;
+using Terraria.ModLoader;
+using Terraria.UI;
+using UniversalKbmBridge.Config;
+
+namespace UniversalKbmBridge.Core
+{
+    public static class LauncherOverlaySuppressor
+    {
+        private sealed class BoolToggleTarget
+        {
+            public MemberInfo Member;
+            public bool HideValue;
+            public bool HasOriginal;
+            public bool OriginalValue;
+        }
+
+        [ThreadStatic]
+        private static bool _bypassTouchHook;
+
+        private static bool _initialized;
+        private static bool _suppressingNow;
+        private static bool _lockPcHudNow;
+        private static bool _forceKbmNow;
+        private static bool _touchPanelHooked;
+        private static int _hookedDrawMethods;
+        private static int _hookedBoolQueries;
+        private static int _suppressedLayersCount;
+
+        private static readonly List<string> _launcherAssemblies = new List<string>(4);
+        private static readonly List<string> _launcherTypes = new List<string>(64);
+        private static readonly List<string> _thirdPartyAssemblies = new List<string>(16);
+        private static readonly List<string> _hookedTargets = new List<string>(24);
+        private static readonly List<string> _matchedLayers = new List<string>(8);
+        private static readonly List<string> _allNonVanillaLayers = new List<string>(16);
+        private static readonly List<BoolToggleTarget> _boolToggles = new List<BoolToggleTarget>(16);
+
+        // Safe reflection handle to nudge PlayerInput into Keyboard mode when ForceKbmInputMode is active
+        private static PropertyInfo _currentInputModeProp;
+        private static FieldInfo _currentInputModeField;
+
+        public static bool IsSuppressingNow => _suppressingNow;
+        public static bool IsTouchPanelHooked => _touchPanelHooked;
+        public static int HookedDrawCount => _hookedDrawMethods;
+        public static int SuppressedLayerCount => _suppressedLayersCount;
+        public static IReadOnlyList<string> LauncherAssemblies => _launcherAssemblies;
+        public static IReadOnlyList<string> HookedTargets => _hookedTargets;
+        public static IReadOnlyList<string> MatchedLayers => _matchedLayers;
+        public static IReadOnlyList<string> NonVanillaLayers => _allNonVanillaLayers;
+
+        public static string StatusSummary
+        {
+            get
+            {
+                Keys ka = VirtualKbmEmitter.ActiveKeepAliveKey;
+                if (!_suppressingNow && !_lockPcHudNow && ka == Keys.None)
+                    return "off";
+                int tp = (_touchPanelHooked && _lockPcHudNow) ? 1 : 0;
+                string kaTag = ka != Keys.None ? ka.ToString() : "off";
+                return $"ON (KA:{kaTag} TP:{tp} L:{_suppressedLayersCount} H:{_hookedDrawMethods})";
+            }
+        }
+
+        public static void BeginTouchReadBypass()
+        {
+            _bypassTouchHook = true;
+        }
+
+        public static void EndTouchReadBypass()
+        {
+            _bypassTouchHook = false;
+        }
+
+        public static void Load(ILog logger)
+        {
+            if (_initialized)
+                return;
+
+            _initialized = true;
+            _launcherAssemblies.Clear();
+            _launcherTypes.Clear();
+            _thirdPartyAssemblies.Clear();
+            _hookedTargets.Clear();
+            _boolToggles.Clear();
+            _hookedDrawMethods = 0;
+            _hookedBoolQueries = 0;
+            _touchPanelHooked = false;
+
+            CachePlayerInputModeSetter();
+
+            // 1. Hook TouchPanel.GetState() so external mobile HUD listeners do not flip out of PC mode on touch
+            _touchPanelHooked = TryInstallTouchPanelHook(logger);
+
+            // 2. Scan loaded assemblies for launcher mobile UI/HUD renderers and visibility toggles
+            try
+            {
+                Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
+                for (int i = 0; i < loaded.Length; i++)
+                {
+                    Assembly asm = loaded[i];
+                    string asmName = asm.GetName().Name ?? string.Empty;
+                    if (string.IsNullOrEmpty(asmName))
+                        continue;
+
+                    if (IsLauncherAssembly(asmName))
+                    {
+                        _launcherAssemblies.Add(asmName);
+                        InspectAndHookAssembly(asm, logger);
+                    }
+                    else if (IsInterestingThirdPartyAssembly(asmName) && _thirdPartyAssemblies.Count < 16)
+                    {
+                        _thirdPartyAssemblies.Add(asmName);
+                    }
+                }
+
+                logger?.Info($"UniversalKbmBridge v0.5.3: LauncherOverlaySuppressor TouchPanelHook={_touchPanelHooked}, scanned {_launcherAssemblies.Count} launcher asm(s), hooked {_hookedDrawMethods} draw(s) + {_hookedBoolQueries} query(s), found {_boolToggles.Count} toggle(s).");
+            }
+            catch (Exception ex)
+            {
+                logger?.Warn($"UniversalKbmBridge v0.5.3: LauncherOverlaySuppressor load warning: {ex.Message}");
+            }
+        }
+
+        public static void Unload()
+        {
+            RestoreBoolToggles();
+            _suppressingNow = false;
+            _lockPcHudNow = false;
+            _forceKbmNow = false;
+            _initialized = false;
+            _suppressedLayersCount = 0;
+            _matchedLayers.Clear();
+            _allNonVanillaLayers.Clear();
+        }
+
+        public static void UpdateSuppressionState(BridgeConfig cfg, RawInputSnapshot snap, VirtualKbmState vState)
+        {
+            bool activeGameplay = cfg != null
+                && cfg.EnableBridge
+                && snap != null
+                && !snap.UiOpen;
+
+            bool modeAllowed = cfg != null
+                && (!cfg.AutoHideOnlyInLockMode
+                    || InputRouter.LayoutEditMode
+                    || (vState != null && vState.Mode == BridgeMode.RelativeLock));
+
+            bool safeForPcMode = cfg != null && cfg.EnableBridge && snap != null && RawInputCollector.IsSafeForPcKeepAlive();
+            bool wantSuppress = activeGameplay && cfg.AutoHideLauncherOverlay && modeAllowed;
+            bool wantLockPcHud = activeGameplay && cfg.LockPcHudOnTouch && modeAllowed;
+            bool wantForceKbm = safeForPcMode && cfg.ForceKbmInputMode && !snap.GamePadConnected;
+
+            _lockPcHudNow = wantLockPcHud;
+            _forceKbmNow = wantForceKbm;
+
+            bool effectiveSuppress = wantSuppress || wantLockPcHud;
+            if (effectiveSuppress != _suppressingNow)
+            {
+                _suppressingNow = effectiveSuppress;
+                ApplyBoolToggles(effectiveSuppress);
+            }
+            else if (effectiveSuppress && _boolToggles.Count > 0)
+            {
+                ApplyBoolToggles(true);
+            }
+
+            if (wantForceKbm)
+                TryForceKeyboardInputMode();
+        }
+
+        public static void SuppressInterfaceLayers(List<GameInterfaceLayer> layers)
+        {
+            _allNonVanillaLayers.Clear();
+            _matchedLayers.Clear();
+            _suppressedLayersCount = 0;
+
+            // Re-assert PC keyboard mode & visibility flags right before interface drawing
+            if (_suppressingNow && _boolToggles.Count > 0)
+                ApplyBoolToggles(true);
+            if (_forceKbmNow && RawInputCollector.IsSafeForPcKeepAlive())
+                TryForceKeyboardInputMode();
+
+            if (layers == null)
+                return;
+
+            for (int i = 0; i < layers.Count; i++)
+            {
+                GameInterfaceLayer layer = layers[i];
+                if (layer == null || string.IsNullOrEmpty(layer.Name))
+                    continue;
+
+                string name = layer.Name;
+                if (name.StartsWith("Vanilla:", StringComparison.OrdinalIgnoreCase)
+                    || name.StartsWith("UniversalKbmBridge:", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                _allNonVanillaLayers.Add(name);
+
+                if (IsLauncherOverlayLayerName(name))
+                {
+                    _matchedLayers.Add(name);
+                    if (_suppressingNow)
+                    {
+                        layer.Active = false;
+                        _suppressedLayersCount++;
+                    }
+                }
+            }
+        }
+
+        public static void PrintProbeReport(bool verbose = false)
+        {
+            Main.NewText($"[KBM Probe v0.5.3] Suppress={StatusSummary}", new Color(56, 189, 248));
+            Main.NewText($"  Launcher Asms ({_launcherAssemblies.Count}): {(_launcherAssemblies.Count > 0 ? string.Join(", ", _launcherAssemblies) : "none matched")}", new Color(203, 213, 225));
+            Main.NewText($"  Matched Layers ({_matchedLayers.Count}): {(_matchedLayers.Count > 0 ? string.Join(", ", _matchedLayers) : "none")}", new Color(110, 231, 183));
+            Main.NewText($"  Hooked Targets ({_hookedTargets.Count}): {(_hookedTargets.Count > 0 ? string.Join(", ", _hookedTargets) : "none")}", new Color(250, 204, 21));
+
+            if (_allNonVanillaLayers.Count > 0)
+                Main.NewText($"  Other Layers ({_allNonVanillaLayers.Count}): {string.Join(", ", _allNonVanillaLayers)}", new Color(148, 163, 184));
+
+            if (_launcherAssemblies.Count == 0 && _thirdPartyAssemblies.Count > 0)
+                Main.NewText($"  Other Asms ({_thirdPartyAssemblies.Count}): {string.Join(", ", _thirdPartyAssemblies)}", new Color(148, 163, 184));
+
+            if (verbose)
+            {
+                if (_launcherTypes.Count > 0)
+                {
+                    int show = Math.Min(20, _launcherTypes.Count);
+                    Main.NewText($"  Launcher Types ({show}/{_launcherTypes.Count}): {string.Join(", ", _launcherTypes.GetRange(0, show))}", new Color(163, 230, 53));
+                }
+                else
+                {
+                    var hinted = CollectMobileHintedTypesInLoadedAsms(16);
+                    if (hinted.Count > 0)
+                        Main.NewText($"  Mobile-Hint Types ({hinted.Count}): {string.Join(", ", hinted)}", new Color(163, 230, 53));
+                }
+            }
+        }
+
+        private static List<string> CollectMobileHintedTypesInLoadedAsms(int maxCount)
+        {
+            var found = new List<string>(maxCount);
+            try
+            {
+                Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
+                for (int i = 0; i < loaded.Length && found.Count < maxCount; i++)
+                {
+                    string n = loaded[i].GetName().Name ?? string.Empty;
+                    if (n.StartsWith("System", StringComparison.OrdinalIgnoreCase)
+                        || n.StartsWith("Microsoft", StringComparison.OrdinalIgnoreCase)
+                        || n.StartsWith("UniversalKbmBridge", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    Type[] ts;
+                    try { ts = loaded[i].GetTypes(); }
+                    catch (ReflectionTypeLoadException ex) { ts = ex.Types; }
+                    catch { continue; }
+
+                    if (ts == null) continue;
+                    for (int t = 0; t < ts.Length && found.Count < maxCount; t++)
+                    {
+                        Type ty = ts[t];
+                        if (ty == null || ty.Name.StartsWith("<", StringComparison.Ordinal))
+                            continue;
+                        string fn = ty.FullName ?? ty.Name;
+                        if (fn.Contains("Mobile", StringComparison.OrdinalIgnoreCase)
+                            || fn.Contains("Pocket", StringComparison.OrdinalIgnoreCase)
+                            || fn.Contains("TouchOverlay", StringComparison.OrdinalIgnoreCase)
+                            || fn.Contains("TouchControl", StringComparison.OrdinalIgnoreCase)
+                            || fn.Contains("VirtualStick", StringComparison.OrdinalIgnoreCase))
+                        {
+                            found.Add($"{n}:{ty.Name}");
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Diagnostic only
+            }
+            return found;
+        }
+
+        private static bool TryInstallTouchPanelHook(ILog logger)
+        {
+            try
+            {
+                Assembly xnaAsm = typeof(Mouse).Assembly;
+                Type tpType = xnaAsm.GetType("Microsoft.Xna.Framework.Input.Touch.TouchPanel");
+                if (tpType == null)
+                    return false;
+
+                MethodInfo getState = tpType.GetMethod("GetState", BindingFlags.Public | BindingFlags.Static, null, Type.EmptyTypes, null);
+                if (getState == null)
+                    return false;
+
+                Type collType = getState.ReturnType;
+                Type locType = xnaAsm.GetType("Microsoft.Xna.Framework.Input.Touch.TouchLocation");
+                object emptyColl = null;
+
+                if (locType != null)
+                {
+                    try
+                    {
+                        Array emptyArr = Array.CreateInstance(locType, 0);
+                        emptyColl = Activator.CreateInstance(collType, new object[] { emptyArr });
+                    }
+                    catch
+                    {
+                        emptyColl = null;
+                    }
+                }
+
+                if (emptyColl == null)
+                    emptyColl = Activator.CreateInstance(collType);
+
+                MethodInfo genericReg = typeof(LauncherOverlaySuppressor).GetMethod(
+                    nameof(RegisterTouchGetStateDetour),
+                    BindingFlags.NonPublic | BindingFlags.Static);
+
+                if (genericReg == null)
+                    return false;
+
+                MethodInfo bound = genericReg.MakeGenericMethod(collType);
+                bool ok = (bool)(bound.Invoke(null, new object[] { getState, emptyColl }) ?? false);
+                if (ok)
+                    _hookedTargets.Add("TouchPanel.GetState");
+                return ok;
+            }
+            catch (Exception ex)
+            {
+                logger?.Warn($"UniversalKbmBridge v0.5.3: TouchPanel.GetState hook skipped: {ex.Message}");
+                return false;
+            }
+        }
+
+        private static bool RegisterTouchGetStateDetour<TTouchCollection>(MethodInfo getStateMethod, TTouchCollection emptyCollection)
+        {
+            MonoModHooks.Add(getStateMethod, new Func<Func<TTouchCollection>, TTouchCollection>(orig =>
+            {
+                if (_bypassTouchHook || !_lockPcHudNow || RawInputCollector.IsUiOpen())
+                    return orig();
+
+                return emptyCollection;
+            }));
+            return true;
+        }
+
+        private static bool IsLauncherAssembly(string asmName)
+        {
+            if (string.IsNullOrEmpty(asmName))
+                return false;
+            if (IsIgnoredCoreAssembly(asmName))
+                return false;
+
+            return asmName.Contains("MobileLauncher", StringComparison.OrdinalIgnoreCase)
+                || asmName.Contains("PocketLauncher", StringComparison.OrdinalIgnoreCase)
+                || asmName.Contains("MobileJoystick", StringComparison.OrdinalIgnoreCase)
+                || asmName.Contains("MobileTouch", StringComparison.OrdinalIgnoreCase)
+                || asmName.Contains("MobileGameplay", StringComparison.OrdinalIgnoreCase)
+                || asmName.Contains("PocketGameplay", StringComparison.OrdinalIgnoreCase)
+                || asmName.Contains("TouchControls", StringComparison.OrdinalIgnoreCase)
+                || asmName.Contains("TouchHud", StringComparison.OrdinalIgnoreCase)
+                || asmName.Contains("AndroidLauncher", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsInterestingThirdPartyAssembly(string asmName)
+        {
+            if (IsIgnoredCoreAssembly(asmName))
+                return false;
+            return !asmName.StartsWith("Mono", StringComparison.OrdinalIgnoreCase)
+                && !asmName.StartsWith("Newtonsoft", StringComparison.OrdinalIgnoreCase)
+                && !asmName.StartsWith("ReLogic", StringComparison.OrdinalIgnoreCase)
+                && !asmName.StartsWith("Steamworks", StringComparison.OrdinalIgnoreCase)
+                && !asmName.StartsWith("SteelSeries", StringComparison.OrdinalIgnoreCase)
+                && !asmName.StartsWith("Ionic", StringComparison.OrdinalIgnoreCase)
+                && !asmName.StartsWith("log4net", StringComparison.OrdinalIgnoreCase)
+                && !asmName.StartsWith("MP3Sharp", StringComparison.OrdinalIgnoreCase)
+                && !asmName.StartsWith("NVorbis", StringComparison.OrdinalIgnoreCase)
+                && !asmName.StartsWith("RailSDK", StringComparison.OrdinalIgnoreCase)
+                && !asmName.StartsWith("CsvHelper", StringComparison.OrdinalIgnoreCase)
+                && !asmName.StartsWith("Stb", StringComparison.OrdinalIgnoreCase)
+                && !asmName.StartsWith("ICSharpCode", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsIgnoredCoreAssembly(string asmName)
+        {
+            return asmName.StartsWith("UniversalKbmBridge", StringComparison.OrdinalIgnoreCase)
+                || asmName.StartsWith("Terraria", StringComparison.OrdinalIgnoreCase)
+                || asmName.StartsWith("tModLoader", StringComparison.OrdinalIgnoreCase)
+                || asmName.StartsWith("FNA", StringComparison.OrdinalIgnoreCase)
+                || asmName.StartsWith("System", StringComparison.OrdinalIgnoreCase)
+                || asmName.StartsWith("Microsoft", StringComparison.OrdinalIgnoreCase)
+                || asmName.StartsWith("mscorlib", StringComparison.OrdinalIgnoreCase)
+                || asmName.StartsWith("netstandard", StringComparison.OrdinalIgnoreCase)
+                || asmName.StartsWith("TerraVoxel", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsLauncherOverlayLayerName(string name)
+        {
+            return name.Contains("Mobile", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Touch", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Joystick", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("VirtualControl", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("ControlOverlay", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Pocket", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("GamepadOverlay", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Magnifier", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Sidebar", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("SideBar", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("QuickBar", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("HotbarOverlay", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Launcher", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsOverlayRendererType(Type t)
+        {
+            string full = t.FullName ?? t.Name;
+
+            // STRICT SAFETY: Never hook TouchPanel bridges, FNA input pollers, or performance patches
+            if (full.Contains("TouchPanel", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("FnaTouch", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("Performance", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("ParallelAndLock", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("Audio", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("Network", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("Memory", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("Gc", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            return full.Contains("Joystick", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("TouchOverlay", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("ControlOverlay", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("MobileControls", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("TouchControls", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("VirtualButton", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("VirtualStick", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("TouchHud", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("TouchUi", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("TouchUI", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("MobileHud", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("MobileUi", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("MobileUI", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("MobileHotbar", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("Hotbar", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("Magnifier", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("Minimap", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("MiniMap", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("Sidebar", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("SideBar", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("Drawer", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("QuickBar", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("ActionBar", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("Hud", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("Overlay", StringComparison.OrdinalIgnoreCase)
+                || full.Contains("Layout", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsSafeDrawMethodName(string name)
+        {
+            if (string.IsNullOrEmpty(name))
+                return false;
+            if (name.Contains("Poll", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Update", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Input", StringComparison.OrdinalIgnoreCase)
+                || (name.Contains("Touch", StringComparison.OrdinalIgnoreCase)
+                    && !name.StartsWith("Draw", StringComparison.OrdinalIgnoreCase)
+                    && !name.StartsWith("Render", StringComparison.OrdinalIgnoreCase)))
+                return false;
+
+            return name.Equals("Draw", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("DrawOverlay", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("DrawControls", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("DrawTouch", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("DrawJoystick", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("DrawButtons", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("DrawHud", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("DrawHotbar", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("DrawMap", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("DrawMinimap", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("DrawMagnifier", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("DrawSidebar", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("DrawMobile", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("DrawUI", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("DrawUi", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("DrawInterface", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("DrawPanel", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("RenderOverlay", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("RenderControls", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("RenderHud", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("RenderMobile", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("Render", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsSafeMobileHudQueryName(string name)
+        {
+            if (string.IsNullOrEmpty(name))
+                return false;
+
+            return name.Equals("ShouldDrawMobileHud", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("ShouldShowMobileHud", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("ShouldDrawTouchOverlay", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("ShouldShowTouchOverlay", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("ShouldShowTouchControls", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("ShouldDrawMobileHotbar", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("ShouldShowMagnifier", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("IsMobileHudActive", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("IsTouchHudActive", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("IsMobileLayoutActive", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static void InspectAndHookAssembly(Assembly asm, ILog logger)
+        {
+            Type[] types;
+            try
+            {
+                types = asm.GetTypes();
+            }
+            catch (ReflectionTypeLoadException ex)
+            {
+                types = ex.Types;
+            }
+            catch
+            {
+                return;
+            }
+
+            if (types == null)
+                return;
+
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+
+            for (int i = 0; i < types.Length; i++)
+            {
+                Type t = types[i];
+                if (t == null || t.IsInterface || t.IsGenericTypeDefinition)
+                    continue;
+
+                if (_launcherTypes.Count < 64 && !t.Name.StartsWith("<", StringComparison.Ordinal))
+                    _launcherTypes.Add(t.Name);
+
+                // Always scan static visibility/mode bools on launcher types
+                CollectStaticVisibilityToggles(t);
+
+                if (!IsOverlayRendererType(t))
+                    continue;
+
+                MethodInfo[] methods = t.GetMethods(flags);
+                for (int m = 0; m < methods.Length; m++)
+                {
+                    MethodInfo mi = methods[m];
+                    if (mi.IsAbstract || mi.IsGenericMethod)
+                        continue;
+
+                    if (IsSafeDrawMethodName(mi.Name))
+                    {
+                        if (TryHookDrawMethod(mi, logger))
+                        {
+                            _hookedDrawMethods++;
+                            _hookedTargets.Add($"{t.Name}.{mi.Name}");
+                        }
+                    }
+                    else if (IsSafeMobileHudQueryName(mi.Name))
+                    {
+                        if (TryHookBoolQueryFalse(mi, logger))
+                        {
+                            _hookedBoolQueries++;
+                            _hookedTargets.Add($"{t.Name}.{mi.Name}()");
+                        }
+                    }
+                }
+            }
+        }
+
+        private static void CollectStaticVisibilityToggles(Type t)
+        {
+            const BindingFlags staticFlags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly;
+
+            PropertyInfo[] props = t.GetProperties(staticFlags);
+            for (int i = 0; i < props.Length; i++)
+            {
+                PropertyInfo p = props[i];
+                if (p.PropertyType != typeof(bool) || !p.CanRead || !p.CanWrite)
+                    continue;
+
+                if (ClassifyVisibilityMember(p.Name, out bool hideVal))
+                    _boolToggles.Add(new BoolToggleTarget { Member = p, HideValue = hideVal });
+            }
+
+            FieldInfo[] fields = t.GetFields(staticFlags);
+            for (int i = 0; i < fields.Length; i++)
+            {
+                FieldInfo f = fields[i];
+                if (f.FieldType != typeof(bool) || f.IsInitOnly || f.IsLiteral)
+                    continue;
+
+                if (ClassifyVisibilityMember(f.Name, out bool hideVal))
+                    _boolToggles.Add(new BoolToggleTarget { Member = f, HideValue = hideVal });
+            }
+        }
+
+        private static bool ClassifyVisibilityMember(string name, out bool hideValue)
+        {
+            hideValue = false;
+            if (name.Equals("OverlayVisible", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("ControlsVisible", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("TouchControlsVisible", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("ShowTouchOverlay", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("ShowTouchControls", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("ShowControls", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("IsOverlayVisible", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("MobileHudVisible", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("ShowMobileHud", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("ShowMobileHotbar", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("ShowMagnifier", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("MagnifierVisible", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("ShowSidebar", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("SidebarVisible", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("IsTouchMode", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("TouchMode", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("IsMobileMode", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("MobileMode", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("UsingTouch", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("IsUsingTouch", StringComparison.OrdinalIgnoreCase))
+            {
+                hideValue = false;
+                return true;
+            }
+
+            if (name.Equals("HideOverlay", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("HideTouchOverlay", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("HideTouchControls", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("HideMobileHud", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("HideMobileHotbar", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("SuppressOverlay", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("IsOverlayHidden", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("IsKbmMode", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("KbmMode", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("UsingKbm", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("DesktopMode", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("IsDesktopMode", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("ForceDesktopUi", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("ForcePcHud", StringComparison.OrdinalIgnoreCase))
+            {
+                hideValue = true;
+                return true;
+            }
+
+            return false;
+        }
+
+        private static bool TryHookBoolQueryFalse(MethodInfo mi, ILog logger)
+        {
+            try
+            {
+                ParameterInfo[] ps = mi.GetParameters();
+                if (mi.ReturnType != typeof(bool) || ps.Length != 0)
+                    return false;
+
+                if (mi.IsStatic)
+                {
+                    MonoModHooks.Add(mi, new Func<Func<bool>, bool>(orig => _suppressingNow ? false : orig()));
+                    return true;
+                }
+
+                if (mi.DeclaringType != null && !mi.DeclaringType.IsValueType)
+                {
+                    MonoModHooks.Add(mi, new Func<Func<object, bool>, object, bool>((orig, self) => _suppressingNow ? false : orig(self)));
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                logger?.Debug($"UniversalKbmBridge: Skipped bool query hook {mi.DeclaringType?.Name}.{mi.Name}: {ex.Message}");
+            }
+
+            return false;
+        }
+
+        private static bool TryHookDrawMethod(MethodInfo mi, ILog logger)
+        {
+            try
+            {
+                ParameterInfo[] ps = mi.GetParameters();
+                if (mi.IsStatic)
+                {
+                    if (mi.ReturnType == typeof(void))
+                    {
+                        if (ps.Length == 0)
+                        {
+                            MonoModHooks.Add(mi, new Action<Action>(orig => { if (!_suppressingNow) orig(); }));
+                            return true;
+                        }
+                        if (ps.Length == 1 && ps[0].ParameterType == typeof(SpriteBatch))
+                        {
+                            MonoModHooks.Add(mi, new Action<Action<SpriteBatch>, SpriteBatch>((orig, sb) => { if (!_suppressingNow) orig(sb); }));
+                            return true;
+                        }
+                        if (ps.Length == 1 && ps[0].ParameterType == typeof(GameTime))
+                        {
+                            MonoModHooks.Add(mi, new Action<Action<GameTime>, GameTime>((orig, gt) => { if (!_suppressingNow) orig(gt); }));
+                            return true;
+                        }
+                        if (ps.Length == 2 && ps[0].ParameterType == typeof(SpriteBatch) && ps[1].ParameterType == typeof(GameTime))
+                        {
+                            MonoModHooks.Add(mi, new Action<Action<SpriteBatch, GameTime>, SpriteBatch, GameTime>((orig, sb, gt) => { if (!_suppressingNow) orig(sb, gt); }));
+                            return true;
+                        }
+                    }
+                    else if (mi.ReturnType == typeof(bool) && ps.Length == 0)
+                    {
+                        MonoModHooks.Add(mi, new Func<Func<bool>, bool>(orig => _suppressingNow ? true : orig()));
+                        return true;
+                    }
+                }
+                else if (mi.DeclaringType != null && !mi.DeclaringType.IsValueType)
+                {
+                    if (mi.ReturnType == typeof(void))
+                    {
+                        if (ps.Length == 0)
+                        {
+                            MonoModHooks.Add(mi, new Action<Action<object>, object>((orig, self) => { if (!_suppressingNow) orig(self); }));
+                            return true;
+                        }
+                        if (ps.Length == 1 && ps[0].ParameterType == typeof(SpriteBatch))
+                        {
+                            MonoModHooks.Add(mi, new Action<Action<object, SpriteBatch>, object, SpriteBatch>((orig, self, sb) => { if (!_suppressingNow) orig(self, sb); }));
+                            return true;
+                        }
+                        if (ps.Length == 1 && ps[0].ParameterType == typeof(GameTime))
+                        {
+                            MonoModHooks.Add(mi, new Action<Action<object, GameTime>, object, GameTime>((orig, self, gt) => { if (!_suppressingNow) orig(self, gt); }));
+                            return true;
+                        }
+                    }
+                    else if (mi.ReturnType == typeof(bool) && ps.Length == 0)
+                    {
+                        MonoModHooks.Add(mi, new Func<Func<object, bool>, object, bool>((orig, self) => _suppressingNow ? true : orig(self)));
+                        return true;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                logger?.Debug($"UniversalKbmBridge: Skipped draw hook {mi.DeclaringType?.Name}.{mi.Name}: {ex.Message}");
+            }
+
+            return false;
+        }
+
+        private static void ApplyBoolToggles(bool suppress)
+        {
+            for (int i = 0; i < _boolToggles.Count; i++)
+            {
+                BoolToggleTarget t = _boolToggles[i];
+                try
+                {
+                    if (t.Member is PropertyInfo p)
+                    {
+                        if (suppress)
+                        {
+                            if (!t.HasOriginal)
+                            {
+                                t.OriginalValue = (bool)(p.GetValue(null) ?? !t.HideValue);
+                                t.HasOriginal = true;
+                            }
+                            p.SetValue(null, t.HideValue);
+                        }
+                        else if (t.HasOriginal)
+                        {
+                            p.SetValue(null, t.OriginalValue);
+                            t.HasOriginal = false;
+                        }
+                    }
+                    else if (t.Member is FieldInfo f)
+                    {
+                        if (suppress)
+                        {
+                            if (!t.HasOriginal)
+                            {
+                                t.OriginalValue = (bool)(f.GetValue(null) ?? !t.HideValue);
+                                t.HasOriginal = true;
+                            }
+                            f.SetValue(null, t.HideValue);
+                        }
+                        else if (t.HasOriginal)
+                        {
+                            f.SetValue(null, t.OriginalValue);
+                            t.HasOriginal = false;
+                        }
+                    }
+                }
+                catch
+                {
+                    // Ignore inaccessible runtime member
+                }
+            }
+        }
+
+        private static void RestoreBoolToggles()
+        {
+            ApplyBoolToggles(false);
+        }
+
+        private static void CachePlayerInputModeSetter()
+        {
+            try
+            {
+                Type piType = typeof(PlayerInput);
+                _currentInputModeProp = piType.GetProperty("CurrentInputMode", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                if (_currentInputModeProp == null || _currentInputModeProp.GetSetMethod(true) == null)
+                    _currentInputModeProp = null;
+
+                _currentInputModeField = piType.GetField("<CurrentInputMode>k__BackingField", BindingFlags.NonPublic | BindingFlags.Static)
+                    ?? piType.GetField("_currentInputMode", BindingFlags.NonPublic | BindingFlags.Static);
+            }
+            catch
+            {
+                _currentInputModeProp = null;
+                _currentInputModeField = null;
+            }
+        }
+
+        private static void TryForceKeyboardInputMode()
+        {
+            try
+            {
+                if (!PlayerInput.UsingGamepad && !PlayerInput.UsingGamepadUI)
+                    return;
+
+                if (_currentInputModeProp != null)
+                    _currentInputModeProp.SetValue(null, InputMode.Keyboard);
+                else if (_currentInputModeField != null)
+                    _currentInputModeField.SetValue(null, InputMode.Keyboard);
+            }
+            catch
+            {
+                // Ignore if protected by runtime
+            }
+        }
+    }
+}
