@@ -369,10 +369,15 @@ namespace UniversalKbmBridge.Core
                     _hotbarPulseSlot = -1;
             }
 
-            // Clear touch tracking when menus open so buttons never stick across UI transitions
+            // Clear gameplay touch tracking when menus open, while keeping INV button tappable to close PC Inventory
             if (output.Mode == BridgeMode.MenuUi)
             {
                 _fingers.Clear();
+                if (Main.playerInventory && !Main.gameMenu && !Main.ingameOptionsWindow && !Main.inFancyUI
+                    && cfg.EnableTouchBridge && cfg.EnableInventoryButton && snap.TouchApiAvailable)
+                {
+                    RouteInventoryCloseButton(snap, cfg, output, now);
+                }
             }
             else if (cfg.EnableTouchBridge && snap.TouchApiAvailable)
             {
@@ -846,6 +851,27 @@ namespace UniversalKbmBridge.Core
             SelectHotbarSlot(next, now);
         }
 
+        private static void RouteInventoryCloseButton(RawInputSnapshot snap, BridgeConfig cfg, VirtualKbmState output, long now)
+        {
+            float aspect = snap.BackBufferW / (float)Math.Max(1, snap.BackBufferH);
+            float invRadius = cfg.ButtonRadiusScale * 0.90f * Math.Clamp(cfg.InventoryScale, 0.50f, 2.20f);
+
+            for (int i = 0; i < snap.Touches.Count; i++)
+            {
+                TouchFinger tf = snap.Touches[i];
+                if (tf.IsReleased)
+                    continue;
+
+                if (IsNearPoint(tf.NormX, tf.NormY, cfg.InventoryX, cfg.InventoryY, aspect, invRadius))
+                {
+                    output.BtnInvActive = true;
+                    if (tf.IsPressed)
+                        TriggerInventoryToggle(now);
+                    return;
+                }
+            }
+        }
+
         private static void TriggerInventoryToggle(long now)
         {
             if (_lastInvTapTicks > 0 && ((now - _lastInvTapTicks) * 1000.0 / Stopwatch.Frequency) < 220.0)
@@ -918,6 +944,8 @@ namespace UniversalKbmBridge.Core
                 bool nextHide = !(cfg.AutoHideLauncherOverlay || cfg.LockPcHudOnTouch);
                 cfg.AutoHideLauncherOverlay = nextHide;
                 cfg.LockPcHudOnTouch = nextHide;
+                if (nextHide)
+                    cfg.AutoHideOnlyInLockMode = false;
                 TrySaveConfig(cfg);
                 _lastDockTapTicks = now;
                 Main.NewText($"PC HUD Lock & Launcher Auto-Hide: {(nextHide ? "ON" : "OFF")}", new Color(110, 231, 183));
