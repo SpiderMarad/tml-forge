@@ -44,7 +44,15 @@ namespace UniversalKbmBridge.Core
         private static bool _ctrlHook;
         private static bool _ctrlMount;
 
-        // Reflection cache for optional FNA TouchPanel
+        // Reflection cache for tML Pocket Launcher 0.2.2+ MobileTouchInput.GetState() (List<MobileTouchContact>)
+        private static bool _mlTouchAvailable;
+        private static long _lastMlProbeTicks;
+        private static MethodInfo _mlTouchGetState;
+        private static PropertyInfo _mlContactIdProp;
+        private static PropertyInfo _mlContactPosProp;
+        private static PropertyInfo _mlContactStateProp;
+
+        // Reflection cache for optional FNA TouchPanel (0.2.1 & generic launchers)
         private static bool _touchProbed;
         private static bool _touchAvailable;
         private static MethodInfo _touchGetState;
@@ -62,6 +70,13 @@ namespace UniversalKbmBridge.Core
 
         public static void Unload()
         {
+            _mlTouchAvailable = false;
+            _mlTouchGetState = null;
+            _mlContactIdProp = null;
+            _mlContactPosProp = null;
+            _mlContactStateProp = null;
+            _lastMlProbeTicks = 0;
+            _touchProbed = false;
             Reset();
         }
 
@@ -287,8 +302,65 @@ namespace UniversalKbmBridge.Core
             }
         }
 
+        private static void ProbeMobileLauncherTouch(ILog logger)
+        {
+            if (_mlTouchAvailable)
+                return;
+
+            _lastMlProbeTicks = Stopwatch.GetTimestamp();
+            try
+            {
+                const BindingFlags anyStatic = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+                Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
+                for (int i = 0; i < loaded.Length; i++)
+                {
+                    string asmName = loaded[i].GetName().Name ?? string.Empty;
+                    if (!asmName.Contains("MobileLauncher", StringComparison.OrdinalIgnoreCase)
+                        && !asmName.Contains("MobileJoystick", StringComparison.OrdinalIgnoreCase)
+                        && !asmName.Contains("PocketLauncher", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    Type mti = loaded[i].GetType("MobileJoystick.MobileTouchInput");
+                    Type mtc = loaded[i].GetType("MobileJoystick.MobileTouchContact");
+                    if (mti == null || mtc == null)
+                        continue;
+
+                    MethodInfo getState = mti.GetMethod("GetState", anyStatic, null, Type.EmptyTypes, null);
+                    // Only bind on Pocket Launcher 0.2.2+ where GetState() returns List<MobileTouchContact>
+                    // (On 0.2.1 GetState() returns FNA TouchCollection, which must keep using the FNA TouchPanel path.)
+                    if (getState == null || !getState.ReturnType.IsGenericType)
+                        continue;
+
+                    Type[] genArgs = getState.ReturnType.GetGenericArguments();
+                    if (genArgs.Length != 1 || genArgs[0] != mtc)
+                        continue;
+
+                    PropertyInfo idProp = mtc.GetProperty("Id");
+                    PropertyInfo posProp = mtc.GetProperty("Position");
+                    PropertyInfo stateProp = mtc.GetProperty("State");
+
+                    if (idProp != null && posProp != null && stateProp != null)
+                    {
+                        _mlTouchGetState = getState;
+                        _mlContactIdProp = idProp;
+                        _mlContactPosProp = posProp;
+                        _mlContactStateProp = stateProp;
+                        _mlTouchAvailable = true;
+                        logger?.Info("UniversalKbmBridge v0.5.8: Bound tML Pocket Launcher 0.2.2+ MobileTouchInput.GetState().");
+                        return;
+                    }
+                }
+            }
+            catch
+            {
+                _mlTouchAvailable = false;
+            }
+        }
+
         private static void ProbeTouchPanel(ILog logger)
         {
+            ProbeMobileLauncherTouch(logger);
+
             if (_touchProbed)
                 return;
 
@@ -328,6 +400,70 @@ namespace UniversalKbmBridge.Core
 
         private static void CaptureTouchPanel(RawInputSnapshot snap, int backW, int backH)
         {
+            // Lazy retry in case MobileLauncher.Gameplay loaded after Mod.Load()
+            if (!_mlTouchAvailable && (_lastMlProbeTicks == 0
+                || ((snap.TimestampTicks - _lastMlProbeTicks) * 1000.0 / Stopwatch.Frequency) > 2000.0))
+            {
+                ProbeMobileLauncherTouch(null);
+            }
+
+            // Prefer tML Pocket Launcher 0.2.2+ native SDL3 touch snapshot (non-destructive shared list)
+            if (_mlTouchAvailable && _mlTouchGetState != null)
+            {
+                snap.TouchApiAvailable = true;
+                snap.TouchConnected = true;
+                snap.TouchMaxPoints = 10;
+                snap.TouchSource = "ML0.2.2";
+
+                try
+                {
+                    int refW = Math.Max(1, snap.RealScreenW > 0 ? snap.RealScreenW : backW);
+                    int refH = Math.Max(1, snap.RealScreenH > 0 ? snap.RealScreenH : backH);
+                    object listObj = _mlTouchGetState.Invoke(null, null);
+
+                    if (listObj is IEnumerable contacts)
+                    {
+                        var sb = new StringBuilder();
+                        int count = 0;
+                        foreach (object c in contacts)
+                        {
+                            if (c == null) continue;
+                            Vector2 pos = (Vector2)(_mlContactPosProp.GetValue(c) ?? Vector2.Zero);
+                            if (pos.X < -50f || pos.Y < -50f)
+                                continue;
+
+                            count++;
+                            int id = (int)(_mlContactIdProp.GetValue(c) ?? count);
+                            string st = _mlContactStateProp.GetValue(c)?.ToString() ?? "?";
+                            float nx = Math.Clamp(pos.X / refW, 0f, 1f);
+                            float ny = Math.Clamp(pos.Y / refH, 0f, 1f);
+                            // Project into BackBuffer pixel coordinates so joystick & look deltas stay resolution-invariant
+                            float bx = nx * backW;
+                            float by = ny * backH;
+
+                            snap.Touches.Add(new TouchFinger(id, bx, by, nx, ny, st));
+
+                            if (count <= 3)
+                            {
+                                char stChar = st.Length > 0 ? st[0] : '?';
+                                if (sb.Length > 0) sb.Append(' ');
+                                sb.Append($"#{id}:{stChar}({(int)bx},{(int)by})");
+                            }
+                        }
+
+                        snap.TouchCount = count;
+                        snap.TouchSummary = count > 0 ? sb.ToString() : "none";
+                        return;
+                    }
+                }
+                catch
+                {
+                    snap.TouchSummary = "ml read err";
+                    return;
+                }
+            }
+
+            snap.TouchSource = "FNA";
             snap.TouchApiAvailable = _touchAvailable;
             if (!_touchAvailable)
             {
