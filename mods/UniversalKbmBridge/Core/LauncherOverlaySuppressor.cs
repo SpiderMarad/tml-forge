@@ -180,11 +180,11 @@ namespace UniversalKbmBridge.Core
                     }
                 }
 
-                logger?.Info($"UniversalKbmBridge v0.5.7: LauncherOverlaySuppressor DirectML={_directLauncherKbmHooked}, TouchPanelHook={_touchPanelHooked}, scanned {_launcherAssemblies.Count} launcher asm(s), hooked {_hookedTargets.Count} target(s).");
+                logger?.Info($"UniversalKbmBridge v0.5.8: LauncherOverlaySuppressor DirectML={_directLauncherKbmHooked}, TouchPanelHook={_touchPanelHooked}, scanned {_launcherAssemblies.Count} launcher asm(s), hooked {_hookedTargets.Count} target(s).");
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.5.7: LauncherOverlaySuppressor load warning: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.5.8: LauncherOverlaySuppressor load warning: {ex.Message}");
             }
         }
 
@@ -291,7 +291,7 @@ namespace UniversalKbmBridge.Core
 
         public static void PrintProbeReport(bool verbose = false)
         {
-            Main.NewText($"[KBM Probe v0.5.7] Suppress={StatusSummary} | NativeKB={(CanShowNativeKeyboard ? "OK" : "n/a")}", new Color(56, 189, 248));
+            Main.NewText($"[KBM Probe v0.5.8] Suppress={StatusSummary} | NativeKB={(CanShowNativeKeyboard ? "OK" : "n/a")}", new Color(56, 189, 248));
             Main.NewText($"  Launcher Asms ({_launcherAssemblies.Count}): {(_launcherAssemblies.Count > 0 ? string.Join(", ", _launcherAssemblies) : "none matched")}", new Color(203, 213, 225));
             Main.NewText($"  Matched Layers ({_matchedLayers.Count}): {(_matchedLayers.Count > 0 ? string.Join(", ", _matchedLayers) : "none")}", new Color(110, 231, 183));
             Main.NewText($"  Hooked Targets ({_hookedTargets.Count}): {(_hookedTargets.Count > 0 ? string.Join(", ", _hookedTargets) : "none")}", new Color(250, 204, 21));
@@ -541,9 +541,10 @@ namespace UniversalKbmBridge.Core
                     }
                 }
 
-                // 2. Hook MobileJoystick.MobileJoystickInput.AutoHiddenForKeyboardMouse & ShouldUseControls
+                // 2. Hook MobileJoystick.MobileJoystickInput (0.2.1 & 0.2.2+):
+                //    AutoHiddenForKeyboardMouse, UseNativeInterface, PreferNativeInterface, and ShouldUseControls
                 //    so MobileMinimapSystem, MobileInventorySystem, MobileJoystickSystem, and MobileResourceLayoutSystem
-                //    stay in PC mode even if AutoHideControlsForKeyboardMouse is disabled in launcher settings.
+                //    stay in PC mode cleanly without blocking MobileTouchInput.SampleTouch().
                 Type mjiType = asm.GetType("MobileJoystick.MobileJoystickInput");
                 if (mjiType != null)
                 {
@@ -566,6 +567,56 @@ namespace UniversalKbmBridge.Core
                         catch (Exception ex)
                         {
                             logger?.Debug($"UniversalKbmBridge: AutoHiddenForKeyboardMouse hook skipped: {ex.Message}");
+                        }
+                    }
+
+                    // tML Pocket Launcher 0.2.2+: primary gate for all mobile HUD, inventory, minimap, and overlay systems
+                    PropertyInfo useNativeProp = mjiType.GetProperty("UseNativeInterface", anyStatic);
+                    MethodInfo useNativeGet = useNativeProp?.GetGetMethod(true);
+                    if (useNativeGet != null && useNativeGet.ReturnType == typeof(bool))
+                    {
+                        try
+                        {
+                            MonoModHooks.Add(useNativeGet, new Func<Func<bool>, bool>(orig =>
+                            {
+                                if (_suppressingNow && !IsLauncherHudEditorOpen())
+                                    return true;
+                                return orig();
+                            }));
+                            _directLauncherKbmHooked = true;
+                            _hookedBoolQueries++;
+                            _hookedTargets.Add("MobileJoystickInput.UseNativeInterface");
+                        }
+                        catch (Exception ex)
+                        {
+                            logger?.Debug($"UniversalKbmBridge: UseNativeInterface hook skipped: {ex.Message}");
+                        }
+                    }
+
+                    // Also hook PreferNativeInterface(bool, bool, bool) in case RyuJIT inlines UseNativeInterface
+                    MethodInfo preferNative = mjiType.GetMethod(
+                        "PreferNativeInterface",
+                        anyStatic,
+                        null,
+                        new[] { typeof(bool), typeof(bool), typeof(bool) },
+                        null);
+                    if (preferNative != null && preferNative.ReturnType == typeof(bool))
+                    {
+                        try
+                        {
+                            MonoModHooks.Add(preferNative, new Func<Func<bool, bool, bool, bool>, bool, bool, bool, bool>((orig, gp, kbm, autoHide) =>
+                            {
+                                if (_suppressingNow && !IsLauncherHudEditorOpen())
+                                    return true;
+                                return orig(gp, kbm, autoHide);
+                            }));
+                            _directLauncherKbmHooked = true;
+                            _hookedBoolQueries++;
+                            _hookedTargets.Add("MobileJoystickInput.PreferNativeInterface");
+                        }
+                        catch (Exception ex)
+                        {
+                            logger?.Debug($"UniversalKbmBridge: PreferNativeInterface hook skipped: {ex.Message}");
                         }
                     }
 
@@ -593,7 +644,7 @@ namespace UniversalKbmBridge.Core
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.5.7: MobileLauncher.Gameplay targeted hook warning: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.5.8: MobileLauncher.Gameplay targeted hook warning: {ex.Message}");
             }
         }
 
@@ -701,7 +752,7 @@ namespace UniversalKbmBridge.Core
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.5.7: TouchPanel.GetState hook skipped: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.5.8: TouchPanel.GetState hook skipped: {ex.Message}");
                 return false;
             }
         }
