@@ -1,3 +1,3 @@
-Universal KB/M Bridge (v0.5.7)
+Universal KB/M Bridge (v0.5.8)
 Standalone touch & physical GamePad bridge for PC keyboard/mouse-only mods.
-v0.5.7 fixes Hide flipping OFF when opening Inventory (replaces stale Main.InGameUI.IsVisible check with Main.inFancyUI and preserves HIDE across Inventory even if AutoHideOnlyInLockMode is saved true), keeping Blue PC Inventory locked with zero Red Mobile Inventory/joystick popup, and keeps the INV button visible & tappable to close PC Inventory in one tap.
+v0.5.8 adds full tML Pocket Launcher 0.2.2+ native SDL3 touch support by reading MobileTouchInput.GetState() (List<MobileTouchContact>) non-destructively with automatic fallback to FNA TouchPanel on 0.2.1/other launchers, and hooks MobileJoystickInput.UseNativeInterface & PreferNativeInterface so launcher overlays stay hidden cleanly.
