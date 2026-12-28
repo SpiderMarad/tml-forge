@@ -346,7 +346,7 @@ namespace UniversalKbmBridge.Core
                         _mlContactPosProp = posProp;
                         _mlContactStateProp = stateProp;
                         _mlTouchAvailable = true;
-                        logger?.Info("UniversalKbmBridge v0.5.9: Bound tML Pocket Launcher 0.2.2+ MobileTouchInput.GetState().");
+                        logger?.Info("UniversalKbmBridge v0.6.0: Bound tML Pocket Launcher 0.2.2+ MobileTouchInput.GetState().");
                         return;
                     }
                 }
