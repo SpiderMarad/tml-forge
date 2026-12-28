@@ -241,6 +241,7 @@ namespace UniversalKbmBridge.Core
         public bool TouchConnected;
         public int TouchMaxPoints;
         public int TouchCount;
+        public string TouchSource = "FNA";
         public string TouchSummary = "none";
         public readonly List<TouchFinger> Touches = new List<TouchFinger>(6);
 
