@@ -112,6 +112,43 @@ namespace UniversalKbmBridge.Config
         [DefaultValue(1.0f)]
         public float InventoryScale;
 
+        // --- Dedicated Settings (Gear) & Floating Keyboard (KB) Buttons ---
+        [DefaultValue(true)]
+        public bool EnableSettingsButton;
+
+        [Range(0.03f, 0.96f)]
+        [Increment(0.01f)]
+        [DefaultValue(0.068f)]
+        public float SettingsX;
+
+        [Range(0.08f, 0.94f)]
+        [Increment(0.01f)]
+        [DefaultValue(0.335f)]
+        public float SettingsY;
+
+        [Range(0.50f, 2.20f)]
+        [Increment(0.05f)]
+        [DefaultValue(0.85f)]
+        public float SettingsScale;
+
+        [DefaultValue(true)]
+        public bool EnableKeyboardButton;
+
+        [Range(0.03f, 0.96f)]
+        [Increment(0.01f)]
+        [DefaultValue(0.155f)]
+        public float KeyboardX;
+
+        [Range(0.08f, 0.94f)]
+        [Increment(0.01f)]
+        [DefaultValue(0.335f)]
+        public float KeyboardY;
+
+        [Range(0.50f, 2.20f)]
+        [Increment(0.05f)]
+        [DefaultValue(0.85f)]
+        public float KeyboardScale;
+
         // --- Touch Look & Deadzones ---
         [Range(0.05f, 2.0f)]
         [Increment(0.05f)]
@@ -179,6 +216,12 @@ namespace UniversalKbmBridge.Config
 
         [DefaultValue(true)]
         public bool ShowCustomButtonsOutsideLock;
+
+        [DefaultValue(false)]
+        public bool UseCircularButtons;
+
+        [DefaultValue(true)]
+        public bool SnapToGrid;
 
         [Range(0.0f, 1.0f)]
         [Increment(0.05f)]
@@ -262,7 +305,7 @@ namespace UniversalKbmBridge.Config
         [DefaultValue(0.50f)]
         public float QuickDockX;
 
-        [Range(0.01f, 0.25f)]
+        [Range(0.01f, 0.90f)]
         [Increment(0.01f)]
         [DefaultValue(0.025f)]
         public float QuickDockY;
