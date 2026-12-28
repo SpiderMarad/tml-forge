@@ -112,16 +112,95 @@ namespace UniversalKbmBridge.Core
         public static bool TryShowNativeKeyboard()
         {
             if (_mtisShowKeyboardMethod == null)
-                return false;
+            {
+                try
+                {
+                    const BindingFlags anyStatic = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+                    Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
+                    for (int i = 0; i < loaded.Length; i++)
+                    {
+                        string asmName = loaded[i].GetName().Name ?? string.Empty;
+                        if (!IsLauncherAssembly(asmName))
+                            continue;
+                        Type mtisType = loaded[i].GetType("MobileJoystick.MobileTextInputSystem");
+                        if (mtisType != null)
+                        {
+                            _mtisShowKeyboardMethod = mtisType.GetMethod("ShowKeyboard", anyStatic, null, Type.EmptyTypes, null);
+                            if (_mtisShowKeyboardMethod != null)
+                                break;
+                        }
+                    }
+                }
+                catch
+                {
+                    // Ignore late probe error
+                }
+            }
 
+            if (_mtisShowKeyboardMethod != null)
+            {
+                try
+                {
+                    _mtisShowKeyboardMethod.Invoke(null, null);
+                    return true;
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+
+            // Desktop fallback when native Android launcher keyboard is not present
             try
             {
-                _mtisShowKeyboardMethod.Invoke(null, null);
-                return true;
+                if (!Main.gameMenu && !Main.ingameOptionsWindow && !Main.drawingPlayerChat)
+                {
+                    Main.OpenPlayerChat();
+                    return true;
+                }
             }
             catch
             {
-                return false;
+                // Ignore fallback failure
+            }
+
+            return false;
+        }
+
+        public static void OpenSettingsPauseMenu()
+        {
+            bool prevBypass = _bypassUseNativeHook;
+            _bypassUseNativeHook = true;
+            try
+            {
+                // Release 3D lock & suppression immediately so MobileMenuSystem.Open shows the Pocket Launcher Pause Menu
+                VirtualKbmEmitter.ForceUnlock();
+                _suppressingNow = false;
+                _lockPcHudNow = false;
+                EnforceMobileConfigOverrides(false);
+
+                // Reset MobileTouchInput.UsingKeyboardMouse so 0.2.2+ MobileMenuSystem does not auto-close the Pause session
+                try
+                {
+                    if (_mtiUsingKbmField != null)
+                        _mtiUsingKbmField.SetValue(null, false);
+                    else if (_mtiUsingKbmProp != null && _mtiUsingKbmProp.CanWrite)
+                        _mtiUsingKbmProp.SetValue(null, false);
+                }
+                catch
+                {
+                    // Safe fallback
+                }
+
+                IngameOptions.Open();
+            }
+            catch
+            {
+                Main.ingameOptionsWindow = true;
+            }
+            finally
+            {
+                _bypassUseNativeHook = prevBypass;
             }
         }
 
@@ -183,11 +262,11 @@ namespace UniversalKbmBridge.Core
                     }
                 }
 
-                logger?.Info($"UniversalKbmBridge v0.5.9: LauncherOverlaySuppressor DirectML={_directLauncherKbmHooked}, TouchPanelHook={_touchPanelHooked}, scanned {_launcherAssemblies.Count} launcher asm(s), hooked {_hookedTargets.Count} target(s).");
+                logger?.Info($"UniversalKbmBridge v0.6.0: LauncherOverlaySuppressor DirectML={_directLauncherKbmHooked}, TouchPanelHook={_touchPanelHooked}, scanned {_launcherAssemblies.Count} launcher asm(s), hooked {_hookedTargets.Count} target(s).");
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.5.9: LauncherOverlaySuppressor load warning: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.6.0: LauncherOverlaySuppressor load warning: {ex.Message}");
             }
         }
 
@@ -294,7 +373,7 @@ namespace UniversalKbmBridge.Core
 
         public static void PrintProbeReport(bool verbose = false)
         {
-            Main.NewText($"[KBM Probe v0.5.9] Suppress={StatusSummary} | NativeKB={(CanShowNativeKeyboard ? "OK" : "n/a")}", new Color(56, 189, 248));
+            Main.NewText($"[KBM Probe v0.6.0] Suppress={StatusSummary} | NativeKB={(CanShowNativeKeyboard ? "OK" : "n/a")}", new Color(56, 189, 248));
             Main.NewText($"  Launcher Asms ({_launcherAssemblies.Count}): {(_launcherAssemblies.Count > 0 ? string.Join(", ", _launcherAssemblies) : "none matched")}", new Color(203, 213, 225));
             Main.NewText($"  Matched Layers ({_matchedLayers.Count}): {(_matchedLayers.Count > 0 ? string.Join(", ", _matchedLayers) : "none")}", new Color(110, 231, 183));
             Main.NewText($"  Hooked Targets ({_hookedTargets.Count}): {(_hookedTargets.Count > 0 ? string.Join(", ", _hookedTargets) : "none")}", new Color(250, 204, 21));
@@ -582,7 +661,7 @@ namespace UniversalKbmBridge.Core
                         {
                             MonoModHooks.Add(useNativeGet, new Func<Func<bool>, bool>(orig =>
                             {
-                                if (_bypassUseNativeHook)
+                                if (_bypassUseNativeHook || Main.ingameOptionsWindow || Main.inFancyUI)
                                     return PlayerInput.UsingGamepad;
                                 if (_suppressingNow && !IsLauncherHudEditorOpen())
                                     return true;
@@ -611,7 +690,7 @@ namespace UniversalKbmBridge.Core
                         {
                             MonoModHooks.Add(preferNative, new Func<Func<bool, bool, bool, bool>, bool, bool, bool, bool>((orig, gp, kbm, autoHide) =>
                             {
-                                if (_bypassUseNativeHook)
+                                if (_bypassUseNativeHook || Main.ingameOptionsWindow || Main.inFancyUI)
                                     return gp;
                                 if (_suppressingNow && !IsLauncherHudEditorOpen())
                                     return true;
@@ -709,7 +788,7 @@ namespace UniversalKbmBridge.Core
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.5.9: MobileLauncher.Gameplay targeted hook warning: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.6.0: MobileLauncher.Gameplay targeted hook warning: {ex.Message}");
             }
         }
 
@@ -835,7 +914,7 @@ namespace UniversalKbmBridge.Core
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.5.9: TouchPanel.GetState hook skipped: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.6.0: TouchPanel.GetState hook skipped: {ex.Message}");
                 return false;
             }
         }
