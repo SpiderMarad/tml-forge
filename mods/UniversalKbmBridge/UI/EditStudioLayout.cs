@@ -6,10 +6,13 @@ namespace UniversalKbmBridge.UI
     public static class EditStudioLayout
     {
         // Shared normalized layout geometry so drawing and touch hit-testing match 1:1 on every screen size.
-        public const int ToolbarSlotCount = 9;
+        public const int ToolbarCols = 6;
+        public const int ToolbarRows = 2;
+        public const int ToolbarSlotCount = 12;
         public static readonly string[] ToolbarActionIds = new[]
         {
-            "ADD", "SZ-", "SZ+", "KEY", "NAME", "MODE", "CLR", "DEL", "DONE"
+            "ADD", "SZ-", "SZ+", "KEY", "NAME", "MODE",
+            "CLR", "SHP", "SNAP", "RST", "DEL", "DONE"
         };
 
         public const int KeyPickerCols = 10;
@@ -22,27 +25,30 @@ namespace UniversalKbmBridge.UI
 
         public static NormRect GetToolbarPanelRect()
         {
-            return new NormRect(0.11f, 0.135f, 0.78f, 0.135f);
+            return new NormRect(0.14f, 0.125f, 0.72f, 0.185f);
         }
 
         public static NormRect GetToolbarButtonRect(int slotIndex)
         {
-            const float startX = 0.125f;
-            const float totalW = 0.750f;
-            const float gap = 0.008f;
-            float btnW = (totalW - gap * (ToolbarSlotCount - 1)) / ToolbarSlotCount;
-            float x = startX + slotIndex * (btnW + gap);
-            return new NormRect(x, 0.195f, btnW, 0.062f);
+            int row = slotIndex / ToolbarCols;
+            int col = slotIndex % ToolbarCols;
+            const float startX = 0.154f;
+            const float totalW = 0.692f;
+            const float gapX = 0.008f;
+            float btnW = (totalW - gapX * (ToolbarCols - 1)) / ToolbarCols;
+            float x = startX + col * (btnW + gapX);
+            float y = row == 0 ? 0.175f : 0.241f;
+            return new NormRect(x, y, btnW, 0.056f);
         }
 
         public static NormRect GetKeyPickerPanelRect()
         {
-            return new NormRect(0.08f, 0.285f, 0.84f, 0.575f);
+            return new NormRect(0.08f, 0.322f, 0.84f, 0.560f);
         }
 
         public static NormRect GetKeyPickerCloseRect()
         {
-            return new NormRect(0.825f, 0.298f, 0.080f, 0.052f);
+            return new NormRect(0.825f, 0.334f, 0.080f, 0.050f);
         }
 
         public static NormRect GetKeyPickerCellRect(int index)
@@ -50,11 +56,11 @@ namespace UniversalKbmBridge.UI
             int row = index / KeyPickerCols;
             int col = index % KeyPickerCols;
             const float startX = 0.095f;
-            const float startY = 0.365f;
+            const float startY = 0.398f;
             const float totalW = 0.810f;
-            const float totalH = 0.475f;
+            const float totalH = 0.466f;
             const float gapX = 0.007f;
-            const float gapY = 0.012f;
+            const float gapY = 0.011f;
             float cellW = (totalW - gapX * (KeyPickerCols - 1)) / KeyPickerCols;
             float cellH = (totalH - gapY * (KeyPickerRows - 1)) / KeyPickerRows;
             return new NormRect(startX + col * (cellW + gapX), startY + row * (cellH + gapY), cellW, cellH);
@@ -62,17 +68,17 @@ namespace UniversalKbmBridge.UI
 
         public static NormRect GetRenamePanelRect()
         {
-            return new NormRect(0.10f, 0.285f, 0.80f, 0.585f);
+            return new NormRect(0.10f, 0.322f, 0.80f, 0.568f);
         }
 
         public static NormRect GetRenameKeyRect(int row, int col)
         {
             const float startX = 0.118f;
-            const float startY = 0.405f;
+            const float startY = 0.436f;
             const float totalW = 0.764f;
-            const float totalH = 0.355f;
+            const float totalH = 0.345f;
             const float gapX = 0.007f;
-            const float gapY = 0.012f;
+            const float gapY = 0.011f;
             float cellW = (totalW - gapX * 9) / 10f;
             float cellH = (totalH - gapY * 3) / 4f;
             return new NormRect(startX + col * (cellW + gapX), startY + row * (cellH + gapY), cellW, cellH);
@@ -80,17 +86,17 @@ namespace UniversalKbmBridge.UI
 
         public static NormRect GetRenameCancelRect()
         {
-            return new NormRect(0.118f, 0.785f, 0.240f, 0.068f);
+            return new NormRect(0.118f, 0.802f, 0.240f, 0.068f);
         }
 
         public static NormRect GetRenameOkRect()
         {
-            return new NormRect(0.642f, 0.785f, 0.240f, 0.068f);
+            return new NormRect(0.642f, 0.802f, 0.240f, 0.068f);
         }
 
         public static NormRect GetRenameSpaceRect()
         {
-            return new NormRect(0.375f, 0.785f, 0.250f, 0.068f);
+            return new NormRect(0.375f, 0.802f, 0.250f, 0.068f);
         }
 
         public static string GetRenameKeyLabel(int row, int col)
