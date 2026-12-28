@@ -20,6 +20,8 @@ namespace UniversalKbmBridge.Core
         LeftMoveZone,
         HotbarSlot,
         ButtonInventory,
+        ButtonSettings,
+        ButtonKeyboard,
         ButtonLeftClick,
         ButtonRightClick,
         ButtonJump,
@@ -150,6 +152,8 @@ namespace UniversalKbmBridge.Core
 
         // Visual feedback for virtual touch overlay
         public bool BtnInvActive;
+        public bool BtnSettingsActive;
+        public bool BtnKeyboardActive;
         public bool BtnLeftActive;
         public bool BtnRightActive;
         public bool BtnJumpActive;
