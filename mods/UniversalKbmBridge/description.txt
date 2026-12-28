@@ -1,3 +1,3 @@
-Universal KB/M Bridge (v0.5.8)
+Universal KB/M Bridge (v0.5.9)
 Standalone touch & physical GamePad bridge for PC keyboard/mouse-only mods.
-v0.5.8 adds full tML Pocket Launcher 0.2.2+ native SDL3 touch support by reading MobileTouchInput.GetState() (List<MobileTouchContact>) non-destructively with automatic fallback to FNA TouchPanel on 0.2.1/other launchers, and hooks MobileJoystickInput.UseNativeInterface & PreferNativeInterface so launcher overlays stay hidden cleanly.
+v0.5.9 fixes the tiny Terraria UI on tML Pocket Launcher 0.2.2+ by bypassing the UseNativeInterface override inside MobileUiScale.SetZoomUI and MobileUiScale.GameplayLayerScale, restoring full mobile UI scaling (hotbar, Blue PC Inventory, hearts, minimap) while keeping all launcher touch overlays hidden.
