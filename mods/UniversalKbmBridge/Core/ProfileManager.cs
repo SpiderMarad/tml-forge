@@ -23,7 +23,8 @@ namespace UniversalKbmBridge.Core
         QuickMana,
         QuickBuff,
         SmartCursor,
-        ShowKeyboard
+        ShowKeyboard,
+        OpenSettings
     }
 
     public static class ProfileManager
@@ -149,6 +150,7 @@ namespace UniversalKbmBridge.Core
                 "QUICKBUFF" or "BUFF" => "BUFF",
                 "SMARTCURSOR" or "SMART" => "SMRT",
                 "KEYBOARD" or "SHOWKEYBOARD" or "KB" => "KB",
+                "SETTINGS" or "PAUSE" or "MENU" => "SET",
                 _ => u.Length > 6 ? u.Substring(0, 6) : u
             };
         }
@@ -223,6 +225,12 @@ namespace UniversalKbmBridge.Core
                 case "KEYBOARD":
                 case "SHOWKEYBOARD":
                     kind = SpecialBindingKind.ShowKeyboard;
+                    return true;
+                case "SET":
+                case "SETTINGS":
+                case "PAUSE":
+                case "MENU":
+                    kind = SpecialBindingKind.OpenSettings;
                     return true;
             }
 
