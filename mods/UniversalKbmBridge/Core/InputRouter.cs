@@ -1543,7 +1543,7 @@ namespace UniversalKbmBridge.Core
                     {
                         _lastResetConfirmTicks = 0;
                         ResetButtonPositions(cfg);
-                        Main.NewText("Universal KB/M Bridge: Layout reset to v0.6.0 defaults.", new Color(110, 231, 183));
+                        Main.NewText("Universal KB/M Bridge: Layout reset to v0.6.1 defaults.", new Color(110, 231, 183));
                     }
                     else
                     {
@@ -1714,6 +1714,8 @@ namespace UniversalKbmBridge.Core
                 return;
 
             const float alignTol = 0.012f;
+            float curX = bx;
+            float curY = by;
             float bestDx = alignTol;
             float bestDy = alignTol;
             float snapX = -1f;
@@ -1723,9 +1725,9 @@ namespace UniversalKbmBridge.Core
             {
                 if (otherId == target)
                     return;
-                float dx = MathF.Abs(bx - ox);
+                float dx = MathF.Abs(curX - ox);
                 if (dx < bestDx) { bestDx = dx; snapX = ox; }
-                float dy = MathF.Abs(by - oy);
+                float dy = MathF.Abs(curY - oy);
                 if (dy < bestDy) { bestDy = dy; snapY = oy; }
             }
 
