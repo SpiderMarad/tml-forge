@@ -1,4 +1,4 @@
 displayName = Universal KB/M Bridge
-author = SpiderMarad
-version = 0.5.8
+author = _hum_an00
+version = 0.5.9
 side = Client
