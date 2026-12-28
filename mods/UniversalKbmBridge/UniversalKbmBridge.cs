@@ -107,7 +107,7 @@ namespace UniversalKbmBridge
         public override CommandType Type => CommandType.Chat;
         public override string Command => "kbm";
         public override string Usage => "/kbm [edit|add|rename|resize|bind|del|list|hud|hide|probe|reset]";
-        public override string Description => "Control Universal KB/M Bridge v0.5.9 (add/rename/resize/bind custom touch buttons, edit studio, auto-hide).";
+        public override string Description => "Control Universal KB/M Bridge v0.6.0 (add/rename/resize/bind custom touch buttons, edit studio, auto-hide).";
 
         public override void Action(CommandCaller caller, string input, string[] args)
         {
@@ -226,6 +226,29 @@ namespace UniversalKbmBridge
                         Main.NewText("Native launcher keyboard not detected on this platform.", new Color(248, 113, 113));
                     break;
 
+                case "settings":
+                case "pause":
+                    LauncherOverlaySuppressor.OpenSettingsPauseMenu();
+                    break;
+
+                case "shape":
+                    if (cfg != null)
+                    {
+                        cfg.UseCircularButtons = !cfg.UseCircularButtons;
+                        InputRouter.SaveConfigNow(cfg);
+                        Main.NewText($"Button Shape: {(cfg.UseCircularButtons ? "ROUND (Circle)" : "SQUARE")}", new Color(56, 189, 248));
+                    }
+                    break;
+
+                case "snap":
+                    if (cfg != null)
+                    {
+                        cfg.SnapToGrid = !cfg.SnapToGrid;
+                        InputRouter.SaveConfigNow(cfg);
+                        Main.NewText($"Edit Studio Alignment Snap: {(cfg.SnapToGrid ? "ON" : "OFF")}", new Color(56, 189, 248));
+                    }
+                    break;
+
                 case "probe":
                 case "layers":
                     bool verbose = args.Length >= 2 && args[1].Equals("full", StringComparison.OrdinalIgnoreCase);
@@ -243,7 +266,7 @@ namespace UniversalKbmBridge
 
                 default:
                     int btnCount = cfg?.CustomButtons?.Count ?? 0;
-                    Main.NewText($"Universal KB/M Bridge v0.5.9 | Mode={VirtualKbmEmitter.State.Mode} | CustomBtns={btnCount} | Hide={LauncherOverlaySuppressor.StatusSummary}", new Color(56, 189, 248));
+                    Main.NewText($"Universal KB/M Bridge v0.6.0 | Mode={VirtualKbmEmitter.State.Mode} | CustomBtns={btnCount} | Hide={LauncherOverlaySuppressor.StatusSummary}", new Color(56, 189, 248));
                     Main.NewText("Commands: /kbm [edit|add <Name> <Key> [size] [toggle]|rename <#> <Name>|resize <#|lmb|stick> <0.5-2.2>|bind <#> <Key>|del <#>|list]", new Color(148, 163, 184));
                     break;
             }
@@ -321,6 +344,10 @@ namespace UniversalKbmBridge
                 case "ctrl":
                 case "crouch": cfg.CrouchScale = clamped; InputRouter.SaveConfigNow(cfg); Main.NewText($"Resized CTRL -> {clamped:0.00}x", new Color(110, 231, 183)); return;
                 case "inv": cfg.InventoryScale = clamped; InputRouter.SaveConfigNow(cfg); Main.NewText($"Resized INV -> {clamped:0.00}x", new Color(110, 231, 183)); return;
+                case "set":
+                case "settings": cfg.SettingsScale = clamped; InputRouter.SaveConfigNow(cfg); Main.NewText($"Resized Settings (Gear) -> {clamped:0.00}x", new Color(110, 231, 183)); return;
+                case "kb":
+                case "keyboard": cfg.KeyboardScale = clamped; InputRouter.SaveConfigNow(cfg); Main.NewText($"Resized Floating KB -> {clamped:0.00}x", new Color(110, 231, 183)); return;
                 case "stick":
                 case "wasd":
                     cfg.JoystickRadiusScale = Math.Clamp(0.130f * clamped, 0.07f, 0.24f);
