@@ -33,7 +33,8 @@ namespace UniversalKbmBridge.Core
 
         // Edit target encoding:
         //   0..3 = LMB, RMB, JMP, CTRL
-        //   8 = INV, 9 = WASD Joystick
+        //   6 = Settings (Gear), 7 = Floating Keyboard (KB)
+        //   8 = INV, 9 = WASD Joystick, 10 = KBM Quick Dock
         //   100 + idx = CustomButtons[idx]
         public const int CustomTargetBase = 100;
 
@@ -44,13 +45,22 @@ namespace UniversalKbmBridge.Core
         public static bool RenameModalOpen;
         public static string RenameDraft = "";
 
+        // Active alignment snap guide lines while dragging in EDIT mode (-1 = none)
+        public static float ActiveSnapGuideX = -1f;
+        public static float ActiveSnapGuideY = -1f;
+        public static bool IsDraggingInEdit => _draggingTarget >= 0;
+
         // Toggle latch states (flipped on button-down edge, cleared on Reset)
         public static bool CrouchToggleLatched;
         private static readonly HashSet<int> _toggledCustomIndices = new HashSet<int>();
 
         private static int _draggingTarget = -1;
         private static int _draggingFingerId = -1;
+        private static float _dragStartNormX;
+        private static float _dragStartNormY;
+        private static bool _dragMovedSignificantly;
         private static bool _prevEditMouseLeft;
+        private static long _lastResetConfirmTicks;
 
         private static readonly Dictionary<int, TrackedFinger> _fingers = new Dictionary<int, TrackedFinger>(8);
         private static readonly List<int> _expiredIds = new List<int>(8);
@@ -59,6 +69,8 @@ namespace UniversalKbmBridge.Core
         private static long _lastFrameTicks;
         private static long _lastDockTapTicks;
         private static long _lastInvTapTicks;
+        private static long _lastSettingsTapTicks;
+        private static long _lastKeyboardTapTicks;
         private static long _lastEditUiTapTicks;
         private static int _pendingCustomWheelSteps;
         private static int _hotbarPulseSlot = -1;
@@ -90,15 +102,21 @@ namespace UniversalKbmBridge.Core
             RenameDraft = "";
             CrouchToggleLatched = false;
             _toggledCustomIndices.Clear();
+            ActiveSnapGuideX = -1f;
+            ActiveSnapGuideY = -1f;
             _draggingTarget = -1;
             _draggingFingerId = -1;
+            _dragMovedSignificantly = false;
             _prevEditMouseLeft = false;
+            _lastResetConfirmTicks = 0;
             _fingers.Clear();
             _expiredIds.Clear();
             _lastTouchActivityTicks = 0;
             _lastFrameTicks = 0;
             _lastDockTapTicks = 0;
             _lastInvTapTicks = 0;
+            _lastSettingsTapTicks = 0;
+            _lastKeyboardTapTicks = 0;
             _lastEditUiTapTicks = 0;
             _pendingCustomWheelSteps = 0;
             _hotbarPulseSlot = -1;
@@ -118,8 +136,12 @@ namespace UniversalKbmBridge.Core
             LayoutEditMode = enabled;
             KeyPickerOpen = false;
             RenameModalOpen = false;
+            ActiveSnapGuideX = -1f;
+            ActiveSnapGuideY = -1f;
             _draggingTarget = -1;
             _draggingFingerId = -1;
+            _dragMovedSignificantly = false;
+            _lastResetConfirmTicks = 0;
             _fingers.Clear();
 
             if (enabled)
@@ -213,8 +235,11 @@ namespace UniversalKbmBridge.Core
                 1 => $"Core 'RMB'  |  Size: {cfg.RightClickScale:0.00}x",
                 2 => $"Core 'JMP'  |  Size: {cfg.JumpScale:0.00}x",
                 3 => $"Core 'CTRL'  |  Size: {cfg.CrouchScale:0.00}x  |  {(cfg.ToggleCrouch ? "TOGGLE" : "HOLD")}",
+                6 => $"Settings (Gear)  |  Size: {cfg.SettingsScale:0.00}x",
+                7 => $"Floating KB  |  Size: {cfg.KeyboardScale:0.00}x",
                 8 => $"Core 'INV'  |  Size: {cfg.InventoryScale:0.00}x",
                 9 => $"WASD Stick  |  Radius: {(int)(cfg.JoystickRadiusScale * 100f)}%",
+                10 => $"KBM Quick Dock  |  Drag anywhere on screen",
                 _ => "Tap any button to select"
             };
         }
@@ -241,6 +266,8 @@ namespace UniversalKbmBridge.Core
                 case 1: cfg.RightClickScale = Math.Clamp(cfg.RightClickScale + delta, 0.50f, 2.20f); break;
                 case 2: cfg.JumpScale = Math.Clamp(cfg.JumpScale + delta, 0.50f, 2.20f); break;
                 case 3: cfg.CrouchScale = Math.Clamp(cfg.CrouchScale + delta, 0.50f, 2.20f); break;
+                case 6: cfg.SettingsScale = Math.Clamp(cfg.SettingsScale + delta, 0.50f, 2.20f); break;
+                case 7: cfg.KeyboardScale = Math.Clamp(cfg.KeyboardScale + delta, 0.50f, 2.20f); break;
                 case 8: cfg.InventoryScale = Math.Clamp(cfg.InventoryScale + delta, 0.50f, 2.20f); break;
                 case 9: cfg.JoystickRadiusScale = Math.Clamp(cfg.JoystickRadiusScale + (delta > 0f ? 0.01f : -0.01f), 0.07f, 0.24f); break;
             }
@@ -259,6 +286,17 @@ namespace UniversalKbmBridge.Core
             cfg.InventoryX = 0.085f;
             cfg.InventoryY = 0.545f;
             cfg.InventoryScale = 1.0f;
+
+            cfg.SettingsX = 0.068f;
+            cfg.SettingsY = 0.335f;
+            cfg.SettingsScale = 0.85f;
+
+            cfg.KeyboardX = 0.155f;
+            cfg.KeyboardY = 0.335f;
+            cfg.KeyboardScale = 0.85f;
+
+            cfg.QuickDockX = 0.50f;
+            cfg.QuickDockY = 0.025f;
 
             cfg.LeftClickX = 0.905f;
             cfg.LeftClickY = 0.775f;
@@ -369,14 +407,14 @@ namespace UniversalKbmBridge.Core
                     _hotbarPulseSlot = -1;
             }
 
-            // Clear gameplay touch tracking when menus open, while keeping INV button tappable to close PC Inventory
+            // Clear gameplay touch tracking when menus open, while keeping INV / Settings / KB utility buttons tappable
             if (output.Mode == BridgeMode.MenuUi)
             {
                 _fingers.Clear();
-                if (Main.playerInventory && !Main.gameMenu && !Main.ingameOptionsWindow && !Main.inFancyUI
-                    && cfg.EnableTouchBridge && cfg.EnableInventoryButton && snap.TouchApiAvailable)
+                if (!Main.gameMenu && !Main.ingameOptionsWindow && !Main.inFancyUI
+                    && cfg.EnableTouchBridge && snap.TouchApiAvailable)
                 {
-                    RouteInventoryCloseButton(snap, cfg, output, now);
+                    RouteUiUtilityButtons(snap, cfg, output, now);
                 }
             }
             else if (cfg.EnableTouchBridge && snap.TouchApiAvailable)
@@ -441,7 +479,10 @@ namespace UniversalKbmBridge.Core
                     TriggerInventoryToggle(now);
                     break;
                 case SpecialBindingKind.ShowKeyboard:
-                    LauncherOverlaySuppressor.TryShowNativeKeyboard();
+                    TriggerKeyboardShow(now);
+                    break;
+                case SpecialBindingKind.OpenSettings:
+                    TriggerSettingsMenu(now);
                     break;
             }
         }
@@ -581,6 +622,14 @@ namespace UniversalKbmBridge.Core
                     {
                         TriggerInventoryToggle(now);
                     }
+                    else if (role == FingerRole.ButtonSettings)
+                    {
+                        TriggerSettingsMenu(now);
+                    }
+                    else if (role == FingerRole.ButtonKeyboard)
+                    {
+                        TriggerKeyboardShow(now);
+                    }
                     else if (role == FingerRole.ButtonCrouch && cfg.ToggleCrouch)
                     {
                         CrouchToggleLatched = !CrouchToggleLatched;
@@ -678,6 +727,14 @@ namespace UniversalKbmBridge.Core
                 {
                     case FingerRole.ButtonInventory:
                         output.BtnInvActive = true;
+                        break;
+
+                    case FingerRole.ButtonSettings:
+                        output.BtnSettingsActive = true;
+                        break;
+
+                    case FingerRole.ButtonKeyboard:
+                        output.BtnKeyboardActive = true;
                         break;
 
                     case FingerRole.ButtonLeftClick:
@@ -851,10 +908,17 @@ namespace UniversalKbmBridge.Core
             SelectHotbarSlot(next, now);
         }
 
-        private static void RouteInventoryCloseButton(RawInputSnapshot snap, BridgeConfig cfg, VirtualKbmState output, long now)
+        private static void RouteUiUtilityButtons(RawInputSnapshot snap, BridgeConfig cfg, VirtualKbmState output, long now)
         {
             float aspect = snap.BackBufferW / (float)Math.Max(1, snap.BackBufferH);
+            bool inInventory = Main.playerInventory;
+            bool inTextUi = Main.drawingPlayerChat || Main.editSign || Main.editChest;
+            if (!inInventory && !inTextUi)
+                return;
+
             float invRadius = cfg.ButtonRadiusScale * 0.90f * Math.Clamp(cfg.InventoryScale, 0.50f, 2.20f);
+            float setRadius = cfg.ButtonRadiusScale * 0.88f * Math.Clamp(cfg.SettingsScale, 0.50f, 2.20f);
+            float kbRadius = cfg.ButtonRadiusScale * 0.88f * Math.Clamp(cfg.KeyboardScale, 0.50f, 2.20f);
 
             for (int i = 0; i < snap.Touches.Count; i++)
             {
@@ -862,14 +926,51 @@ namespace UniversalKbmBridge.Core
                 if (tf.IsReleased)
                     continue;
 
-                if (IsNearPoint(tf.NormX, tf.NormY, cfg.InventoryX, cfg.InventoryY, aspect, invRadius))
+                if (inInventory && cfg.EnableInventoryButton
+                    && IsNearPoint(tf.NormX, tf.NormY, cfg.InventoryX, cfg.InventoryY, aspect, invRadius))
                 {
                     output.BtnInvActive = true;
                     if (tf.IsPressed)
                         TriggerInventoryToggle(now);
                     return;
                 }
+
+                if (inInventory && cfg.EnableSettingsButton
+                    && IsNearPoint(tf.NormX, tf.NormY, cfg.SettingsX, cfg.SettingsY, aspect, setRadius))
+                {
+                    output.BtnSettingsActive = true;
+                    if (tf.IsPressed)
+                        TriggerSettingsMenu(now);
+                    return;
+                }
+
+                if (cfg.EnableKeyboardButton
+                    && IsNearPoint(tf.NormX, tf.NormY, cfg.KeyboardX, cfg.KeyboardY, aspect, kbRadius))
+                {
+                    output.BtnKeyboardActive = true;
+                    if (tf.IsPressed)
+                        TriggerKeyboardShow(now);
+                    return;
+                }
             }
+        }
+
+        private static void TriggerSettingsMenu(long now)
+        {
+            if (_lastSettingsTapTicks > 0 && ((now - _lastSettingsTapTicks) * 1000.0 / Stopwatch.Frequency) < 250.0)
+                return;
+
+            _lastSettingsTapTicks = now;
+            LauncherOverlaySuppressor.OpenSettingsPauseMenu();
+        }
+
+        private static void TriggerKeyboardShow(long now)
+        {
+            if (_lastKeyboardTapTicks > 0 && ((now - _lastKeyboardTapTicks) * 1000.0 / Stopwatch.Frequency) < 250.0)
+                return;
+
+            _lastKeyboardTapTicks = now;
+            LauncherOverlaySuppressor.TryShowNativeKeyboard();
         }
 
         private static void TriggerInventoryToggle(long now)
@@ -911,8 +1012,8 @@ namespace UniversalKbmBridge.Core
             if (!QuickDockExpanded)
                 return false;
 
-            // Expanded sub-buttons directly below KBM pill: EDIT | HUD | LOCK | HIDE
-            float rowY = cy + 0.072f;
+            // Expanded sub-buttons below KBM pill (or above if dock was dragged near bottom): EDIT | HUD | LOCK | HIDE
+            float rowY = cy > 0.78f ? (cy - 0.052f) : (cy + 0.072f);
             if (MathF.Abs(ny - rowY) > 0.030f)
                 return false;
 
@@ -1076,6 +1177,8 @@ namespace UniversalKbmBridge.Core
         private static bool IsButtonRole(FingerRole role)
         {
             return role == FingerRole.ButtonInventory
+                || role == FingerRole.ButtonSettings
+                || role == FingerRole.ButtonKeyboard
                 || role == FingerRole.ButtonLeftClick
                 || role == FingerRole.ButtonRightClick
                 || role == FingerRole.ButtonJump
@@ -1121,7 +1224,15 @@ namespace UniversalKbmBridge.Core
                 }
             }
 
-            // 2. Check INV button on left side before floating joystick
+            // 2. Check dedicated Settings (Gear), Floating KB, and INV utility buttons before floating joystick
+            if (cfg.ShowVirtualButtons && cfg.EnableSettingsButton
+                && IsNearPoint(nx, ny, cfg.SettingsX, cfg.SettingsY, aspect, baseR * 0.88f * Math.Clamp(cfg.SettingsScale, 0.50f, 2.20f)))
+                return FingerRole.ButtonSettings;
+
+            if (cfg.ShowVirtualButtons && cfg.EnableKeyboardButton
+                && IsNearPoint(nx, ny, cfg.KeyboardX, cfg.KeyboardY, aspect, baseR * 0.88f * Math.Clamp(cfg.KeyboardScale, 0.50f, 2.20f)))
+                return FingerRole.ButtonKeyboard;
+
             if (coreButtonsActive && cfg.EnableInventoryButton
                 && IsNearPoint(nx, ny, cfg.InventoryX, cfg.InventoryY, aspect, baseR * 0.85f * Math.Clamp(cfg.InventoryScale, 0.50f, 2.20f)))
                 return FingerRole.ButtonInventory;
@@ -1161,6 +1272,25 @@ namespace UniversalKbmBridge.Core
             return mode == BridgeMode.RelativeLock ? FingerRole.CameraLook : FingerRole.Ignored;
         }
 
+        private static void FinishEditDrag(BridgeConfig cfg, long now)
+        {
+            if (_draggingTarget == 10 && !_dragMovedSignificantly)
+            {
+                QuickDockExpanded = !QuickDockExpanded;
+                _lastDockTapTicks = now;
+            }
+            else if (_draggingTarget >= 0)
+            {
+                TrySaveConfig(cfg);
+            }
+
+            ActiveSnapGuideX = -1f;
+            ActiveSnapGuideY = -1f;
+            _draggingTarget = -1;
+            _draggingFingerId = -1;
+            _dragMovedSignificantly = false;
+        }
+
         private static void HandleLayoutEditDrag(RawInputSnapshot snap, BridgeConfig cfg, long now)
         {
             float aspect = snap.BackBufferW / (float)Math.Max(1, snap.BackBufferH);
@@ -1170,10 +1300,7 @@ namespace UniversalKbmBridge.Core
                 TouchFinger tf = snap.Touches[0];
                 if (tf.IsReleased)
                 {
-                    if (_draggingTarget >= 0)
-                        TrySaveConfig(cfg);
-                    _draggingTarget = -1;
-                    _draggingFingerId = -1;
+                    FinishEditDrag(cfg, now);
                     return;
                 }
 
@@ -1184,7 +1311,14 @@ namespace UniversalKbmBridge.Core
                 }
                 else if (_draggingTarget >= 0 && tf.Id == _draggingFingerId && !KeyPickerOpen && !RenameModalOpen)
                 {
-                    MoveTargetByIndex(cfg, _draggingTarget, tf.NormX, tf.NormY);
+                    if (!_dragMovedSignificantly)
+                    {
+                        float dist = MathF.Abs(tf.NormX - _dragStartNormX) + MathF.Abs(tf.NormY - _dragStartNormY);
+                        if (dist > 0.014f)
+                            _dragMovedSignificantly = true;
+                    }
+                    if (_draggingTarget != 10 || _dragMovedSignificantly)
+                        MoveTargetByIndex(cfg, _draggingTarget, tf.NormX, tf.NormY);
                 }
 
                 _prevEditMouseLeft = snap.MouseLeft;
@@ -1203,15 +1337,19 @@ namespace UniversalKbmBridge.Core
                 }
                 else if (_draggingTarget >= 0 && !KeyPickerOpen && !RenameModalOpen)
                 {
-                    MoveTargetByIndex(cfg, _draggingTarget, nx, ny);
+                    if (!_dragMovedSignificantly)
+                    {
+                        float dist = MathF.Abs(nx - _dragStartNormX) + MathF.Abs(ny - _dragStartNormY);
+                        if (dist > 0.014f)
+                            _dragMovedSignificantly = true;
+                    }
+                    if (_draggingTarget != 10 || _dragMovedSignificantly)
+                        MoveTargetByIndex(cfg, _draggingTarget, nx, ny);
                 }
             }
             else if (_draggingTarget >= 0 || _draggingFingerId >= 0)
             {
-                if (_draggingTarget >= 0)
-                    TrySaveConfig(cfg);
-                _draggingTarget = -1;
-                _draggingFingerId = -1;
+                FinishEditDrag(cfg, now);
             }
 
             _prevEditMouseLeft = snap.MouseLeft;
@@ -1233,22 +1371,59 @@ namespace UniversalKbmBridge.Core
                 return true;
             }
 
-            // 3. Quick Dock (allow toggling EDIT/HUD/LOCK/HIDE)
-            if (cfg.ShowQuickDock && TryHandleQuickDockTap(nx, ny, cfg, now))
+            // 3. Expanded Quick Dock sub-buttons (EDIT | HUD | LOCK | HIDE) when expanded
+            if (cfg.ShowQuickDock && QuickDockExpanded && TryHandleQuickDockSubRowTap(nx, ny, cfg, now))
                 return true;
 
-            // 4. Edit Studio Toolbar (ADD | SZ- | SZ+ | KEY | NAME | MODE | CLR | DEL | DONE)
+            // 4. Edit Studio 2-row Toolbar
             if (TryHandleEditToolbarTap(nx, ny, cfg, now))
                 return true;
 
-            // 5. Select & begin dragging any custom button, core button, or WASD joystick
+            // 5. KBM Quick Dock pill itself — tap toggles menu, drag relocates anywhere on screen
+            if (cfg.ShowQuickDock && MathF.Abs(nx - cfg.QuickDockX) <= 0.045f && MathF.Abs(ny - (cfg.QuickDockY + 0.020f)) <= 0.030f)
+            {
+                SelectedEditTarget = 10;
+                _draggingTarget = 10;
+                _draggingFingerId = fingerId;
+                _dragStartNormX = nx;
+                _dragStartNormY = ny;
+                _dragMovedSignificantly = false;
+                return false;
+            }
+
+            // 6. Select & begin dragging any custom button, core button, Settings, KB, or WASD joystick
             int hit = HitTestEditTarget(nx, ny, aspect, cfg);
             if (hit >= 0)
             {
                 SelectedEditTarget = hit;
                 _draggingTarget = hit;
                 _draggingFingerId = fingerId;
+                _dragStartNormX = nx;
+                _dragStartNormY = ny;
+                _dragMovedSignificantly = false;
                 return false;
+            }
+
+            return false;
+        }
+
+        private static bool TryHandleQuickDockSubRowTap(float nx, float ny, BridgeConfig cfg, long now)
+        {
+            if (_lastDockTapTicks > 0 && ((now - _lastDockTapTicks) * 1000.0 / Stopwatch.Frequency) < 180.0)
+                return false;
+
+            float cx = cfg.QuickDockX;
+            float cy = cfg.QuickDockY;
+            float rowY = cy > 0.78f ? (cy - 0.052f) : (cy + 0.072f);
+            if (MathF.Abs(ny - rowY) > 0.030f)
+                return false;
+
+            if (MathF.Abs(nx - (cx - 0.093f)) <= 0.028f
+                || MathF.Abs(nx - (cx - 0.031f)) <= 0.028f
+                || MathF.Abs(nx - (cx + 0.031f)) <= 0.028f
+                || MathF.Abs(nx - (cx + 0.093f)) <= 0.028f)
+            {
+                return TryHandleQuickDockTap(nx, ny, cfg, now);
             }
 
             return false;
@@ -1346,6 +1521,37 @@ namespace UniversalKbmBridge.Core
                         TrySaveConfig(cfg);
                     }
                     break;
+
+                case "SHP":
+                    cfg.UseCircularButtons = !cfg.UseCircularButtons;
+                    TrySaveConfig(cfg);
+                    Main.NewText($"Button Shape: {(cfg.UseCircularButtons ? "ROUND (Circle)" : "SQUARE")}", new Color(56, 189, 248));
+                    break;
+
+                case "SNAP":
+                    cfg.SnapToGrid = !cfg.SnapToGrid;
+                    ActiveSnapGuideX = -1f;
+                    ActiveSnapGuideY = -1f;
+                    TrySaveConfig(cfg);
+                    Main.NewText($"Edit Studio Alignment Snap: {(cfg.SnapToGrid ? "ON" : "OFF")}", new Color(56, 189, 248));
+                    break;
+
+                case "RST":
+                {
+                    long nowTicks = Stopwatch.GetTimestamp();
+                    if (_lastResetConfirmTicks > 0 && ((nowTicks - _lastResetConfirmTicks) * 1000.0 / Stopwatch.Frequency) < 3500.0)
+                    {
+                        _lastResetConfirmTicks = 0;
+                        ResetButtonPositions(cfg);
+                        Main.NewText("Universal KB/M Bridge: Layout reset to v0.6.0 defaults.", new Color(110, 231, 183));
+                    }
+                    else
+                    {
+                        _lastResetConfirmTicks = nowTicks;
+                        Main.NewText("Tap RST again within 3s to confirm resetting all button positions.", new Color(250, 204, 21));
+                    }
+                    break;
+                }
 
                 case "DEL":
                     if (selCustom != null)
@@ -1492,15 +1698,96 @@ namespace UniversalKbmBridge.Core
             if (IsNearPoint(nx, ny, cfg.RightClickX, cfg.RightClickY, aspect, baseR * Math.Clamp(cfg.RightClickScale, 0.50f, 2.20f))) return 1;
             if (IsNearPoint(nx, ny, cfg.JumpX, cfg.JumpY, aspect, baseR * Math.Clamp(cfg.JumpScale, 0.50f, 2.20f))) return 2;
             if (cfg.EnableCrouchButton && IsNearPoint(nx, ny, cfg.CrouchX, cfg.CrouchY, aspect, baseR * Math.Clamp(cfg.CrouchScale, 0.50f, 2.20f))) return 3;
+            if (cfg.EnableSettingsButton && IsNearPoint(nx, ny, cfg.SettingsX, cfg.SettingsY, aspect, baseR * Math.Clamp(cfg.SettingsScale, 0.50f, 2.20f))) return 6;
+            if (cfg.EnableKeyboardButton && IsNearPoint(nx, ny, cfg.KeyboardX, cfg.KeyboardY, aspect, baseR * Math.Clamp(cfg.KeyboardScale, 0.50f, 2.20f))) return 7;
             if (cfg.EnableInventoryButton && IsNearPoint(nx, ny, cfg.InventoryX, cfg.InventoryY, aspect, baseR * Math.Clamp(cfg.InventoryScale, 0.50f, 2.20f))) return 8;
             if (cfg.EnableVirtualJoystick && IsNearPoint(nx, ny, cfg.JoystickX, cfg.JoystickY, aspect, cfg.JoystickRadiusScale * 1.15f)) return 9;
             return -1;
+        }
+
+        private static void ApplyEditSnap(BridgeConfig cfg, int target, ref float bx, ref float by)
+        {
+            ActiveSnapGuideX = -1f;
+            ActiveSnapGuideY = -1f;
+
+            if (!cfg.SnapToGrid)
+                return;
+
+            const float alignTol = 0.012f;
+            float bestDx = alignTol;
+            float bestDy = alignTol;
+            float snapX = -1f;
+            float snapY = -1f;
+
+            void Consider(int otherId, float ox, float oy)
+            {
+                if (otherId == target)
+                    return;
+                float dx = MathF.Abs(bx - ox);
+                if (dx < bestDx) { bestDx = dx; snapX = ox; }
+                float dy = MathF.Abs(by - oy);
+                if (dy < bestDy) { bestDy = dy; snapY = oy; }
+            }
+
+            Consider(0, cfg.LeftClickX, cfg.LeftClickY);
+            Consider(1, cfg.RightClickX, cfg.RightClickY);
+            Consider(2, cfg.JumpX, cfg.JumpY);
+            if (cfg.EnableCrouchButton) Consider(3, cfg.CrouchX, cfg.CrouchY);
+            if (cfg.EnableSettingsButton) Consider(6, cfg.SettingsX, cfg.SettingsY);
+            if (cfg.EnableKeyboardButton) Consider(7, cfg.KeyboardX, cfg.KeyboardY);
+            if (cfg.EnableInventoryButton) Consider(8, cfg.InventoryX, cfg.InventoryY);
+            if (cfg.EnableVirtualJoystick) Consider(9, cfg.JoystickX, cfg.JoystickY);
+            if (cfg.ShowQuickDock) Consider(10, cfg.QuickDockX, cfg.QuickDockY);
+            if (cfg.CustomButtons != null)
+            {
+                for (int i = 0; i < cfg.CustomButtons.Count; i++)
+                {
+                    CustomTouchButton b = cfg.CustomButtons[i];
+                    if (b != null) Consider(CustomTargetBase + i, b.X, b.Y);
+                }
+            }
+
+            // Also snap Quick Dock cleanly to horizontal screen center (0.50)
+            if (target == 10 && MathF.Abs(bx - 0.50f) < alignTol)
+                snapX = 0.50f;
+
+            if (snapX >= 0f)
+            {
+                bx = snapX;
+                ActiveSnapGuideX = snapX;
+            }
+            else
+            {
+                bx = MathF.Round(bx * 100f) / 100f;
+            }
+
+            if (snapY >= 0f)
+            {
+                by = snapY;
+                ActiveSnapGuideY = snapY;
+            }
+            else
+            {
+                by = MathF.Round(by * 100f) / 100f;
+            }
         }
 
         private static void MoveTargetByIndex(BridgeConfig cfg, int target, float nx, float ny)
         {
             float bx = Math.Clamp(nx, 0.04f, 0.96f);
             float by = Math.Clamp(ny, 0.08f, 0.94f);
+            if (target == 10)
+            {
+                bx = Math.Clamp(nx, 0.12f, 0.88f);
+                by = Math.Clamp(ny - 0.018f, 0.012f, 0.88f);
+            }
+            else if (target == 9)
+            {
+                bx = Math.Clamp(nx, 0.06f, 0.42f);
+                by = Math.Clamp(ny, 0.45f, 0.92f);
+            }
+
+            ApplyEditSnap(cfg, target, ref bx, ref by);
 
             if (target >= CustomTargetBase)
             {
@@ -1519,11 +1806,11 @@ namespace UniversalKbmBridge.Core
                 case 1: cfg.RightClickX = bx; cfg.RightClickY = by; break;
                 case 2: cfg.JumpX = bx; cfg.JumpY = by; break;
                 case 3: cfg.CrouchX = bx; cfg.CrouchY = by; break;
+                case 6: cfg.SettingsX = bx; cfg.SettingsY = by; break;
+                case 7: cfg.KeyboardX = bx; cfg.KeyboardY = by; break;
                 case 8: cfg.InventoryX = bx; cfg.InventoryY = by; break;
-                case 9:
-                    cfg.JoystickX = Math.Clamp(nx, 0.06f, 0.42f);
-                    cfg.JoystickY = Math.Clamp(ny, 0.45f, 0.92f);
-                    break;
+                case 9: cfg.JoystickX = bx; cfg.JoystickY = by; break;
+                case 10: cfg.QuickDockX = bx; cfg.QuickDockY = by; break;
             }
         }
 
@@ -1567,6 +1854,8 @@ namespace UniversalKbmBridge.Core
                     FingerRole.CameraLook => "LOOK",
                     FingerRole.HotbarSlot => $"HB{f.CustomIndex + 1}",
                     FingerRole.ButtonInventory => "INV",
+                    FingerRole.ButtonSettings => "SET",
+                    FingerRole.ButtonKeyboard => "KB",
                     FingerRole.ButtonLeftClick => "LMB",
                     FingerRole.ButtonRightClick => "RMB",
                     FingerRole.ButtonJump => "JMP",
