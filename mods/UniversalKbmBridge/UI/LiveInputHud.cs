@@ -67,7 +67,7 @@ namespace UniversalKbmBridge.UI
 
             var lines = new List<(string Text, Color Color)>(20)
             {
-                ($"[Universal KB/M Bridge v0.5.9]  {modeTag}  |  Hide: {LauncherOverlaySuppressor.StatusSummary}", new Color(56, 189, 248)),
+                ($"[Universal KB/M Bridge v0.6.0]  {modeTag}  |  Hide: {LauncherOverlaySuppressor.StatusSummary}", new Color(56, 189, 248)),
                 ($"Out   : {v.BuildOutputSummary()}", (v.MouseLeft || v.MouseRight || v.KeySpace || v.JoystickActive || v.ExtraKeys.Count > 0) ? new Color(110, 231, 183) : new Color(226, 232, 240)),
                 ($"Roles : {v.ActiveRolesSummary}  |  Lock: {lockText}",
                     s.LockLatched ? new Color(251, 146, 60) : new Color(148, 163, 184)),
