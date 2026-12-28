@@ -26,6 +26,9 @@ namespace UniversalKbmBridge.Core
         [ThreadStatic]
         private static bool _bypassTouchHook;
 
+        [ThreadStatic]
+        private static bool _bypassUseNativeHook;
+
         private static bool _initialized;
         private static bool _suppressingNow;
         private static bool _lockPcHudNow;
@@ -180,11 +183,11 @@ namespace UniversalKbmBridge.Core
                     }
                 }
 
-                logger?.Info($"UniversalKbmBridge v0.5.8: LauncherOverlaySuppressor DirectML={_directLauncherKbmHooked}, TouchPanelHook={_touchPanelHooked}, scanned {_launcherAssemblies.Count} launcher asm(s), hooked {_hookedTargets.Count} target(s).");
+                logger?.Info($"UniversalKbmBridge v0.5.9: LauncherOverlaySuppressor DirectML={_directLauncherKbmHooked}, TouchPanelHook={_touchPanelHooked}, scanned {_launcherAssemblies.Count} launcher asm(s), hooked {_hookedTargets.Count} target(s).");
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.5.8: LauncherOverlaySuppressor load warning: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.5.9: LauncherOverlaySuppressor load warning: {ex.Message}");
             }
         }
 
@@ -291,7 +294,7 @@ namespace UniversalKbmBridge.Core
 
         public static void PrintProbeReport(bool verbose = false)
         {
-            Main.NewText($"[KBM Probe v0.5.8] Suppress={StatusSummary} | NativeKB={(CanShowNativeKeyboard ? "OK" : "n/a")}", new Color(56, 189, 248));
+            Main.NewText($"[KBM Probe v0.5.9] Suppress={StatusSummary} | NativeKB={(CanShowNativeKeyboard ? "OK" : "n/a")}", new Color(56, 189, 248));
             Main.NewText($"  Launcher Asms ({_launcherAssemblies.Count}): {(_launcherAssemblies.Count > 0 ? string.Join(", ", _launcherAssemblies) : "none matched")}", new Color(203, 213, 225));
             Main.NewText($"  Matched Layers ({_matchedLayers.Count}): {(_matchedLayers.Count > 0 ? string.Join(", ", _matchedLayers) : "none")}", new Color(110, 231, 183));
             Main.NewText($"  Hooked Targets ({_hookedTargets.Count}): {(_hookedTargets.Count > 0 ? string.Join(", ", _hookedTargets) : "none")}", new Color(250, 204, 21));
@@ -579,6 +582,8 @@ namespace UniversalKbmBridge.Core
                         {
                             MonoModHooks.Add(useNativeGet, new Func<Func<bool>, bool>(orig =>
                             {
+                                if (_bypassUseNativeHook)
+                                    return PlayerInput.UsingGamepad;
                                 if (_suppressingNow && !IsLauncherHudEditorOpen())
                                     return true;
                                 return orig();
@@ -606,6 +611,8 @@ namespace UniversalKbmBridge.Core
                         {
                             MonoModHooks.Add(preferNative, new Func<Func<bool, bool, bool, bool>, bool, bool, bool, bool>((orig, gp, kbm, autoHide) =>
                             {
+                                if (_bypassUseNativeHook)
+                                    return gp;
                                 if (_suppressingNow && !IsLauncherHudEditorOpen())
                                     return true;
                                 return orig(gp, kbm, autoHide);
@@ -641,11 +648,87 @@ namespace UniversalKbmBridge.Core
                         }
                     }
                 }
+
+                // 3. Preserve MobileUiScale.SetZoomUI & GameplayLayerScale on tML Pocket Launcher 0.2.2+
+                //    Because 0.2.2 clamps Main.UIScaleWanted to [0.5..1.0] and skips ScreenMaxScale() whenever
+                //    UseNativeInterface is true, bypassing our override inside MobileUiScale keeps the PC UI
+                //    (hotbar, Blue PC Inventory, hearts, minimap) at full comfortable mobile size.
+                Type musType = asm.GetType("MobileJoystick.MobileUiScale");
+                if (musType != null)
+                {
+                    MethodInfo setZoomUi = musType.GetMethod("SetZoomUI", anyStatic);
+                    if (setZoomUi != null && setZoomUi.GetParameters().Length == 1)
+                    {
+                        try
+                        {
+                            MethodInfo genericReg = typeof(LauncherOverlaySuppressor).GetMethod(
+                                nameof(RegisterSetZoomUiBypassDetour),
+                                BindingFlags.NonPublic | BindingFlags.Static);
+                            if (genericReg != null)
+                            {
+                                Type origParamType = setZoomUi.GetParameters()[0].ParameterType;
+                                MethodInfo bound = genericReg.MakeGenericMethod(origParamType);
+                                bool ok = (bool)(bound.Invoke(null, new object[] { setZoomUi }) ?? false);
+                                if (ok)
+                                    _hookedTargets.Add("MobileUiScale.SetZoomUI");
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            logger?.Debug($"UniversalKbmBridge: MobileUiScale.SetZoomUI hook skipped: {ex.Message}");
+                        }
+                    }
+
+                    PropertyInfo gameplayScaleProp = musType.GetProperty("GameplayLayerScale", anyStatic);
+                    MethodInfo gameplayScaleGet = gameplayScaleProp?.GetGetMethod(true);
+                    if (gameplayScaleGet != null && gameplayScaleGet.ReturnType == typeof(float))
+                    {
+                        try
+                        {
+                            MonoModHooks.Add(gameplayScaleGet, new Func<Func<float>, float>(orig =>
+                            {
+                                bool prev = _bypassUseNativeHook;
+                                _bypassUseNativeHook = true;
+                                try
+                                {
+                                    return orig();
+                                }
+                                finally
+                                {
+                                    _bypassUseNativeHook = prev;
+                                }
+                            }));
+                            _hookedTargets.Add("MobileUiScale.GameplayLayerScale");
+                        }
+                        catch (Exception ex)
+                        {
+                            logger?.Debug($"UniversalKbmBridge: MobileUiScale.GameplayLayerScale hook skipped: {ex.Message}");
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.5.8: MobileLauncher.Gameplay targeted hook warning: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.5.9: MobileLauncher.Gameplay targeted hook warning: {ex.Message}");
             }
+        }
+
+        private static bool RegisterSetZoomUiBypassDetour<TOrig>(MethodInfo setZoomUiMethod)
+        {
+            MonoModHooks.Add(setZoomUiMethod, new Action<Action<TOrig>, TOrig>((orig, inner) =>
+            {
+                bool prev = _bypassUseNativeHook;
+                _bypassUseNativeHook = true;
+                try
+                {
+                    orig(inner);
+                }
+                finally
+                {
+                    _bypassUseNativeHook = prev;
+                }
+            }));
+            return true;
         }
 
         private static bool RegisterFinalizeNormalizedDetour<TTouchCollection>(MethodInfo finalizeMethod)
@@ -752,7 +835,7 @@ namespace UniversalKbmBridge.Core
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.5.8: TouchPanel.GetState hook skipped: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.5.9: TouchPanel.GetState hook skipped: {ex.Message}");
                 return false;
             }
         }
