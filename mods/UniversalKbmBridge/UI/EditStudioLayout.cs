@@ -15,10 +15,10 @@ namespace UniversalKbmBridge.UI
             "MODE", "CLR", "SHP", "OP-", "OP+", "DEL", "DONE"
         };
 
-        public const int HeaderPillCount = 5;
+        public const int HeaderPillCount = 6;
         public static readonly string[] HeaderPillIds = new[]
         {
-            "SLOT", "SNAP", "COPY", "PASTE", "RST"
+            "STYLE", "SLOT", "SNAP", "COPY", "PASTE", "RST"
         };
 
         public const int KeyPickerCols = 10;
@@ -34,9 +34,9 @@ namespace UniversalKbmBridge.UI
 
         public static NormRect GetHeaderPillRect(int index)
         {
-            const float startX = 0.538f;
-            const float totalW = 0.348f;
-            const float gap = 0.007f;
+            const float startX = 0.486f;
+            const float totalW = 0.400f;
+            const float gap = 0.006f;
             float w = (totalW - gap * (HeaderPillCount - 1)) / HeaderPillCount;
             return new NormRect(startX + index * (w + gap), 0.123f, w, 0.045f);
         }
@@ -135,14 +135,19 @@ namespace UniversalKbmBridge.UI
             return new NormRect(0.635f, 0.205f, 0.205f, 0.066f);
         }
 
-        // Live Sensitivity Mini-Panel (toggled from Quick Dock -> SENS)
+        // Live Sensitivity & Style Mini-Panel (toggled from Quick Dock -> SENS)
         public static NormRect GetSensPanelRect(float dockX, float dockY)
         {
             const float w = 0.36f;
-            const float h = 0.345f;
+            const float h = 0.415f;
             float x = Math.Clamp(dockX - w * 0.5f, 0.06f, 0.94f - w);
-            float y = dockY > 0.52f ? Math.Max(0.05f, dockY - h - 0.095f) : Math.Min(0.60f, dockY + 0.115f);
+            float y = dockY > 0.52f ? Math.Max(0.04f, dockY - h - 0.095f) : Math.Min(0.54f, dockY + 0.115f);
             return new NormRect(x, y, w, h);
+        }
+
+        public static NormRect GetSensStyleRect(NormRect panel)
+        {
+            return new NormRect(panel.X + 0.014f, panel.Y + 0.342f, panel.W - 0.028f, 0.058f);
         }
 
         public static NormRect GetSensCloseRect(NormRect panel)
