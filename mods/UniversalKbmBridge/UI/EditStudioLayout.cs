@@ -66,37 +66,48 @@ namespace UniversalKbmBridge.UI
             return new NormRect(startX + col * (cellW + gapX), startY + row * (cellH + gapY), cellW, cellH);
         }
 
+        // Top-anchored Rename panel so live input box + action bar always stay above the Android soft keyboard!
         public static NormRect GetRenamePanelRect()
         {
-            return new NormRect(0.10f, 0.322f, 0.80f, 0.568f);
+            return new NormRect(0.10f, 0.055f, 0.80f, 0.825f);
+        }
+
+        public static NormRect GetRenamePreviewRect()
+        {
+            return new NormRect(0.118f, 0.125f, 0.764f, 0.095f);
+        }
+
+        public static NormRect GetRenameCancelRect()
+        {
+            return new NormRect(0.118f, 0.238f, 0.165f, 0.075f);
+        }
+
+        public static NormRect GetRenameNativeKbRect()
+        {
+            return new NormRect(0.293f, 0.238f, 0.190f, 0.075f);
+        }
+
+        public static NormRect GetRenameSpaceRect()
+        {
+            return new NormRect(0.493f, 0.238f, 0.165f, 0.075f);
+        }
+
+        public static NormRect GetRenameOkRect()
+        {
+            return new NormRect(0.668f, 0.238f, 0.214f, 0.075f);
         }
 
         public static NormRect GetRenameKeyRect(int row, int col)
         {
             const float startX = 0.118f;
-            const float startY = 0.436f;
+            const float startY = 0.340f;
             const float totalW = 0.764f;
-            const float totalH = 0.345f;
+            const float totalH = 0.510f;
             const float gapX = 0.007f;
-            const float gapY = 0.011f;
+            const float gapY = 0.012f;
             float cellW = (totalW - gapX * 9) / 10f;
             float cellH = (totalH - gapY * 3) / 4f;
             return new NormRect(startX + col * (cellW + gapX), startY + row * (cellH + gapY), cellW, cellH);
-        }
-
-        public static NormRect GetRenameCancelRect()
-        {
-            return new NormRect(0.118f, 0.802f, 0.240f, 0.068f);
-        }
-
-        public static NormRect GetRenameOkRect()
-        {
-            return new NormRect(0.642f, 0.802f, 0.240f, 0.068f);
-        }
-
-        public static NormRect GetRenameSpaceRect()
-        {
-            return new NormRect(0.375f, 0.802f, 0.250f, 0.068f);
         }
 
         public static string GetRenameKeyLabel(int row, int col)
