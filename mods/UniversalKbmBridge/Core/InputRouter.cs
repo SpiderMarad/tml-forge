@@ -1304,7 +1304,23 @@ namespace UniversalKbmBridge.Core
                 return true;
             }
 
+            // Row 4: 1-tap Visual Style Switcher (Fargo -> Default SVG -> Glass)
+            if (EditStudioLayout.GetSensStyleRect(panel).Contains(nx, ny))
+            {
+                CycleVisualStyle(cfg);
+                return true;
+            }
+
             return true;
+        }
+
+        public static void CycleVisualStyle(BridgeConfig cfg)
+        {
+            if (cfg == null)
+                return;
+            cfg.VisualStyle = (BridgeVisualStyle)(((int)cfg.VisualStyle + 1) % 3);
+            TrySaveConfig(cfg);
+            Main.NewText($"Control Style -> {LauncherSkinLoader.GetStyleDisplayName(cfg.VisualStyle)}", new Color(56, 189, 248));
         }
 
         private static void UpdateRadialHover(float nx, float ny, float aspect, BridgeConfig cfg)
@@ -1878,6 +1894,10 @@ namespace UniversalKbmBridge.Core
                     Main.NewText($"Edit Studio Alignment Snap: {(cfg.SnapToGrid ? "ON" : "OFF")}", new Color(56, 189, 248));
                     break;
 
+                case "STYLE":
+                    CycleVisualStyle(cfg);
+                    break;
+
                 case "SLOT":
                 {
                     int next = (cfg.ActiveLayoutSlot + 1) % 3;
@@ -1939,7 +1959,7 @@ namespace UniversalKbmBridge.Core
                     {
                         _lastResetConfirmTicks = 0;
                         ResetButtonPositions(cfg);
-                        Main.NewText("Universal KB/M Bridge: Layout reset to v0.7.1 defaults.", new Color(110, 231, 183));
+                        Main.NewText("Universal KB/M Bridge: Layout reset to v0.7.2 defaults.", new Color(110, 231, 183));
                     }
                     else
                     {
