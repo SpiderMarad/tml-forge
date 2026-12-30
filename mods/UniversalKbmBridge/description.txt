@@ -1,3 +1,3 @@
-Universal KB/M Bridge (v0.6.1)
+Universal KB/M Bridge (v0.6.2)
 Standalone touch & physical GamePad bridge for PC keyboard/mouse-only mods on tML Pocket Launcher 0.2.1 & 0.2.2+.
-v0.6.1 adds a dedicated Settings button (procedural gear icon) that opens the Pocket Launcher Pause Menu cleanly, a dedicated floating Keyboard button (KB) for 1-tap Android IME access in gameplay/Inventory/Chat, and a polished Edit Studio with draggable KBM Quick Dock, Circle/Square button shapes, alignment snap guides, and a spacious 2-row toolbar.
+v0.6.2 makes ALL controls fully editable in Edit Studio (LMB, RMB, JMP, CTRL, INV, Settings gear, Floating KB, and custom buttons can all be dragged, resized, rebound, renamed, recolored, toggled Hold/Toggle, or deleted), adds Joystick editing (free placement, Float/Fixed, WASD/Arrows/Triggers output, color, hide/show), and opens the native Android keyboard automatically when tapping NAME.
