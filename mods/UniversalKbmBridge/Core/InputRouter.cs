@@ -6,6 +6,7 @@ using System.Text;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
 using Terraria;
+using Terraria.GameInput;
 using Terraria.ModLoader;
 using Terraria.ModLoader.Config;
 using UniversalKbmBridge.Config;
@@ -32,10 +33,9 @@ namespace UniversalKbmBridge.Core
         }
 
         // Edit target encoding:
-        //   0..3 = LMB, RMB, JMP, CTRL
-        //   6 = Settings (Gear), 7 = Floating Keyboard (KB)
-        //   8 = INV, 9 = WASD Joystick, 10 = KBM Quick Dock
-        //   100 + idx = CustomButtons[idx]
+        //   9 = Move Joystick (free drag, resize, Float/Fixed, WASD/Arrows/Triggers, color, hide/show)
+        //   10 = KBM Quick Dock (free drag)
+        //   100 + idx = CustomButtons[idx] (unified list of ALL buttons including LMB, RMB, JMP, CTRL, INV, SET, KB, E, SHFT, etc.)
         public const int CustomTargetBase = 100;
 
         public static bool LayoutEditMode;
@@ -92,13 +92,96 @@ namespace UniversalKbmBridge.Core
         public static bool IsCustomTargetSelected => SelectedEditTarget >= CustomTargetBase;
         public static int SelectedCustomIndex => SelectedEditTarget >= CustomTargetBase ? SelectedEditTarget - CustomTargetBase : -1;
 
+        public static void CloseRenameModal()
+        {
+            bool wasOpen = RenameModalOpen;
+            RenameModalOpen = false;
+            if (wasOpen)
+            {
+                PlayerInput.WritingText = false;
+                Main.clrInput();
+                LauncherOverlaySuppressor.TryHideNativeKeyboard();
+            }
+        }
+
+        public static void OpenRenameModal(string initialLabel)
+        {
+            RenameDraft = SanitizeLabelPreserveSpaces(initialLabel ?? "");
+            RenameModalOpen = true;
+            KeyPickerOpen = false;
+            Main.clrInput();
+            PlayerInput.WritingText = true;
+            LauncherOverlaySuppressor.TryShowNativeKeyboard(openChatFallback: false);
+        }
+
+        public static void PollRenameNativeKeyboard(BridgeConfig cfg)
+        {
+            if (!LayoutEditMode || !RenameModalOpen)
+                return;
+
+            try
+            {
+                PlayerInput.WritingText = true;
+                Main.instance?.HandleIME();
+
+                string updated = Main.GetInputText(RenameDraft ?? string.Empty);
+                if (updated != null)
+                {
+                    updated = SanitizeLabelPreserveSpaces(updated);
+                    if (updated != RenameDraft)
+                        RenameDraft = updated;
+                }
+
+                if (Main.inputTextEnter)
+                {
+                    CommitRenameDraft(cfg);
+                    return;
+                }
+
+                if (Main.inputTextEscape)
+                {
+                    CloseRenameModal();
+                }
+            }
+            catch
+            {
+                // Keep rename modal safe if IME service is unavailable
+            }
+        }
+
+        private static void CommitRenameDraft(BridgeConfig cfg)
+        {
+            int cIdx = SelectedCustomIndex;
+            if (cfg != null && cIdx >= 0 && cfg.CustomButtons != null && cIdx < cfg.CustomButtons.Count)
+            {
+                cfg.CustomButtons[cIdx].Label = SanitizeLabel(RenameDraft);
+                TrySaveConfig(cfg);
+                Main.NewText($"Renamed button #{cIdx + 1} to '{cfg.CustomButtons[cIdx].Label}'", new Color(110, 231, 183));
+            }
+            CloseRenameModal();
+        }
+
+        private static string SanitizeLabelPreserveSpaces(string raw)
+        {
+            if (string.IsNullOrEmpty(raw))
+                return string.Empty;
+            var sb = new StringBuilder(8);
+            for (int i = 0; i < raw.Length && sb.Length < 8; i++)
+            {
+                char ch = raw[i];
+                if (ch >= 32 && ch != 127)
+                    sb.Append(ch);
+            }
+            return sb.ToString();
+        }
+
         public static void Reset()
         {
+            CloseRenameModal();
             LayoutEditMode = false;
             QuickDockExpanded = false;
             SelectedEditTarget = -1;
             KeyPickerOpen = false;
-            RenameModalOpen = false;
             RenameDraft = "";
             CrouchToggleLatched = false;
             _toggledCustomIndices.Clear();
@@ -133,9 +216,9 @@ namespace UniversalKbmBridge.Core
 
         public static void SetEditMode(bool enabled, BridgeConfig cfg)
         {
+            CloseRenameModal();
             LayoutEditMode = enabled;
             KeyPickerOpen = false;
-            RenameModalOpen = false;
             ActiveSnapGuideX = -1f;
             ActiveSnapGuideY = -1f;
             _draggingTarget = -1;
@@ -162,9 +245,9 @@ namespace UniversalKbmBridge.Core
                 return null;
 
             cfg.EnsureCustomButtonsSeeded();
-            if (cfg.CustomButtons.Count >= 16)
+            if (cfg.CustomButtons.Count >= 24)
             {
-                Main.NewText("Universal KB/M Bridge: Maximum of 16 custom buttons reached.", new Color(248, 113, 113));
+                Main.NewText("Universal KB/M Bridge: Maximum of 24 buttons reached.", new Color(248, 113, 113));
                 return null;
             }
 
@@ -202,7 +285,7 @@ namespace UniversalKbmBridge.Core
             cfg.CustomButtons.RemoveAt(index);
             _toggledCustomIndices.Clear();
             KeyPickerOpen = false;
-            RenameModalOpen = false;
+            CloseRenameModal();
 
             if (cfg.CustomButtons.Count == 0)
                 SelectedEditTarget = -1;
@@ -229,19 +312,22 @@ namespace UniversalKbmBridge.Core
                 return "Tap any button to select";
             }
 
-            return SelectedEditTarget switch
+            if (SelectedEditTarget == 9)
             {
-                0 => $"Core 'LMB'  |  Size: {cfg.LeftClickScale:0.00}x",
-                1 => $"Core 'RMB'  |  Size: {cfg.RightClickScale:0.00}x",
-                2 => $"Core 'JMP'  |  Size: {cfg.JumpScale:0.00}x",
-                3 => $"Core 'CTRL'  |  Size: {cfg.CrouchScale:0.00}x  |  {(cfg.ToggleCrouch ? "TOGGLE" : "HOLD")}",
-                6 => $"Settings (Gear)  |  Size: {cfg.SettingsScale:0.00}x",
-                7 => $"Floating KB  |  Size: {cfg.KeyboardScale:0.00}x",
-                8 => $"Core 'INV'  |  Size: {cfg.InventoryScale:0.00}x",
-                9 => $"WASD Stick  |  Radius: {(int)(cfg.JoystickRadiusScale * 100f)}%",
-                10 => $"KBM Quick Dock  |  Drag anywhere on screen",
-                _ => "Tap any button to select"
-            };
+                string stickOut = cfg.JoystickOutputMode switch
+                {
+                    1 => "ARROWS",
+                    2 => "TRIGS",
+                    _ => "WASD"
+                };
+                string vis = cfg.EnableVirtualJoystick ? (cfg.FloatingJoystick ? "FLOAT" : "FIXED") : "HIDDEN";
+                return $"Move Stick ({vis})  |  Out: {stickOut}  |  Radius: {(int)(cfg.JoystickRadiusScale * 100f)}%";
+            }
+
+            if (SelectedEditTarget == 10)
+                return "KBM Quick Dock  |  Drag anywhere on screen";
+
+            return "Tap any button or stick to select, or tap + ADD";
         }
 
         public static void AdjustSelectedSize(BridgeConfig cfg, float delta)
@@ -260,17 +346,8 @@ namespace UniversalKbmBridge.Core
                 return;
             }
 
-            switch (SelectedEditTarget)
-            {
-                case 0: cfg.LeftClickScale = Math.Clamp(cfg.LeftClickScale + delta, 0.50f, 2.20f); break;
-                case 1: cfg.RightClickScale = Math.Clamp(cfg.RightClickScale + delta, 0.50f, 2.20f); break;
-                case 2: cfg.JumpScale = Math.Clamp(cfg.JumpScale + delta, 0.50f, 2.20f); break;
-                case 3: cfg.CrouchScale = Math.Clamp(cfg.CrouchScale + delta, 0.50f, 2.20f); break;
-                case 6: cfg.SettingsScale = Math.Clamp(cfg.SettingsScale + delta, 0.50f, 2.20f); break;
-                case 7: cfg.KeyboardScale = Math.Clamp(cfg.KeyboardScale + delta, 0.50f, 2.20f); break;
-                case 8: cfg.InventoryScale = Math.Clamp(cfg.InventoryScale + delta, 0.50f, 2.20f); break;
-                case 9: cfg.JoystickRadiusScale = Math.Clamp(cfg.JoystickRadiusScale + (delta > 0f ? 0.01f : -0.01f), 0.07f, 0.24f); break;
-            }
+            if (SelectedEditTarget == 9)
+                cfg.JoystickRadiusScale = Math.Clamp(cfg.JoystickRadiusScale + (delta > 0f ? 0.01f : -0.01f), 0.07f, 0.24f);
             TrySaveConfig(cfg);
         }
 
@@ -279,47 +356,31 @@ namespace UniversalKbmBridge.Core
             if (cfg == null)
                 return;
 
+            cfg.EnableVirtualJoystick = true;
+            cfg.FloatingJoystick = true;
             cfg.JoystickX = 0.175f;
             cfg.JoystickY = 0.765f;
             cfg.JoystickRadiusScale = 0.130f;
-
-            cfg.InventoryX = 0.085f;
-            cfg.InventoryY = 0.545f;
-            cfg.InventoryScale = 1.0f;
-
-            cfg.SettingsX = 0.068f;
-            cfg.SettingsY = 0.335f;
-            cfg.SettingsScale = 0.85f;
-
-            cfg.KeyboardX = 0.155f;
-            cfg.KeyboardY = 0.335f;
-            cfg.KeyboardScale = 0.85f;
+            cfg.JoystickOutputMode = 0;
+            cfg.JoystickColorIndex = 0;
 
             cfg.QuickDockX = 0.50f;
             cfg.QuickDockY = 0.025f;
 
-            cfg.LeftClickX = 0.905f;
-            cfg.LeftClickY = 0.775f;
-            cfg.LeftClickScale = 1.0f;
-
-            cfg.RightClickX = 0.795f;
-            cfg.RightClickY = 0.895f;
-            cfg.RightClickScale = 1.0f;
-
-            cfg.JumpX = 0.935f;
-            cfg.JumpY = 0.565f;
-            cfg.JumpScale = 1.0f;
-
-            cfg.CrouchX = 0.685f;
-            cfg.CrouchY = 0.915f;
-            cfg.CrouchScale = 1.0f;
-
             cfg.CustomButtons = new List<CustomTouchButton>
             {
+                new CustomTouchButton("LMB", "LMB", false, 0.905f, 0.775f, 1.0f, 5),
+                new CustomTouchButton("RMB", "RMB", false, 0.795f, 0.895f, 1.0f, 3),
+                new CustomTouchButton("JMP", "Jump", false, 0.935f, 0.565f, 1.0f, 0),
+                new CustomTouchButton("CTRL", "LeftControl", cfg.ToggleCrouch, 0.685f, 0.915f, 1.0f, 4),
+                new CustomTouchButton("INV", "Inventory", false, 0.085f, 0.545f, 1.0f, 0),
+                new CustomTouchButton("SET", "Settings", false, 0.068f, 0.335f, 0.85f, 6),
+                new CustomTouchButton("KB", "Keyboard", false, 0.155f, 0.335f, 0.85f, 0),
                 new CustomTouchButton("E", "E", false, 0.795f, 0.720f, 1.0f, 0),
                 new CustomTouchButton("SHFT", "LeftShift", true, 0.685f, 0.755f, 1.0f, 1)
             };
             cfg.CustomButtonsSeeded = true;
+            cfg.CoreButtonsMigrated = true;
             _toggledCustomIndices.Clear();
             SelectedEditTarget = CustomTargetBase;
             TrySaveConfig(cfg);
@@ -910,15 +971,14 @@ namespace UniversalKbmBridge.Core
 
         private static void RouteUiUtilityButtons(RawInputSnapshot snap, BridgeConfig cfg, VirtualKbmState output, long now)
         {
+            if (cfg.CustomButtons == null || cfg.CustomButtons.Count == 0)
+                return;
+
             float aspect = snap.BackBufferW / (float)Math.Max(1, snap.BackBufferH);
             bool inInventory = Main.playerInventory;
             bool inTextUi = Main.drawingPlayerChat || Main.editSign || Main.editChest;
             if (!inInventory && !inTextUi)
                 return;
-
-            float invRadius = cfg.ButtonRadiusScale * 0.90f * Math.Clamp(cfg.InventoryScale, 0.50f, 2.20f);
-            float setRadius = cfg.ButtonRadiusScale * 0.88f * Math.Clamp(cfg.SettingsScale, 0.50f, 2.20f);
-            float kbRadius = cfg.ButtonRadiusScale * 0.88f * Math.Clamp(cfg.KeyboardScale, 0.50f, 2.20f);
 
             for (int i = 0; i < snap.Touches.Count; i++)
             {
@@ -926,30 +986,42 @@ namespace UniversalKbmBridge.Core
                 if (tf.IsReleased)
                     continue;
 
-                if (inInventory && cfg.EnableInventoryButton
-                    && IsNearPoint(tf.NormX, tf.NormY, cfg.InventoryX, cfg.InventoryY, aspect, invRadius))
+                for (int bIdx = cfg.CustomButtons.Count - 1; bIdx >= 0; bIdx--)
                 {
-                    output.BtnInvActive = true;
-                    if (tf.IsPressed)
-                        TriggerInventoryToggle(now);
-                    return;
-                }
+                    CustomTouchButton b = cfg.CustomButtons[bIdx];
+                    if (b == null || !ProfileManager.TryParseBinding(b.Binding, out SpecialBindingKind kind, out _))
+                        continue;
 
-                if (inInventory && cfg.EnableSettingsButton
-                    && IsNearPoint(tf.NormX, tf.NormY, cfg.SettingsX, cfg.SettingsY, aspect, setRadius))
-                {
-                    output.BtnSettingsActive = true;
-                    if (tf.IsPressed)
-                        TriggerSettingsMenu(now);
-                    return;
-                }
+                    bool allowed = kind switch
+                    {
+                        SpecialBindingKind.Inventory => inInventory,
+                        SpecialBindingKind.OpenSettings => inInventory,
+                        SpecialBindingKind.ShowKeyboard => inInventory || inTextUi,
+                        _ => false
+                    };
+                    if (!allowed)
+                        continue;
 
-                if (cfg.EnableKeyboardButton
-                    && IsNearPoint(tf.NormX, tf.NormY, cfg.KeyboardX, cfg.KeyboardY, aspect, kbRadius))
-                {
-                    output.BtnKeyboardActive = true;
-                    if (tf.IsPressed)
-                        TriggerKeyboardShow(now);
+                    float r = cfg.ButtonRadiusScale * 0.90f * Math.Clamp(b.Scale, 0.50f, 2.20f);
+                    if (!IsNearPoint(tf.NormX, tf.NormY, b.X, b.Y, aspect, r))
+                        continue;
+
+                    output.MarkCustomActive(bIdx);
+                    if (kind == SpecialBindingKind.Inventory)
+                    {
+                        output.BtnInvActive = true;
+                        if (tf.IsPressed) TriggerInventoryToggle(now);
+                    }
+                    else if (kind == SpecialBindingKind.OpenSettings)
+                    {
+                        output.BtnSettingsActive = true;
+                        if (tf.IsPressed) TriggerSettingsMenu(now);
+                    }
+                    else if (kind == SpecialBindingKind.ShowKeyboard)
+                    {
+                        output.BtnKeyboardActive = true;
+                        if (tf.IsPressed) TriggerKeyboardShow(now);
+                    }
                     return;
                 }
             }
@@ -1208,14 +1280,14 @@ namespace UniversalKbmBridge.Core
                 return FingerRole.HotbarSlot;
             }
 
-            // 1. Check Custom Buttons FIRST (top-most drawn layer, reverse order so newest wins overlap)
-            if (customButtonsActive && cfg.CustomButtons != null)
+            // 1. Check ALL Unified Touch Buttons (reverse order so top-drawn button wins overlap)
+            if ((customButtonsActive || coreButtonsActive) && cfg.CustomButtons != null)
             {
                 for (int i = cfg.CustomButtons.Count - 1; i >= 0; i--)
                 {
                     CustomTouchButton b = cfg.CustomButtons[i];
                     if (b == null) continue;
-                    float cr = baseR * 0.88f * Math.Clamp(b.Scale, 0.50f, 2.20f);
+                    float cr = baseR * 0.90f * Math.Clamp(b.Scale, 0.50f, 2.20f);
                     if (IsNearPoint(nx, ny, b.X, b.Y, aspect, cr))
                     {
                         customIndex = i;
@@ -1224,40 +1296,19 @@ namespace UniversalKbmBridge.Core
                 }
             }
 
-            // 2. Check dedicated Settings (Gear), Floating KB, and INV utility buttons before floating joystick
-            if (cfg.ShowVirtualButtons && cfg.EnableSettingsButton
-                && IsNearPoint(nx, ny, cfg.SettingsX, cfg.SettingsY, aspect, baseR * 0.88f * Math.Clamp(cfg.SettingsScale, 0.50f, 2.20f)))
-                return FingerRole.ButtonSettings;
-
-            if (cfg.ShowVirtualButtons && cfg.EnableKeyboardButton
-                && IsNearPoint(nx, ny, cfg.KeyboardX, cfg.KeyboardY, aspect, baseR * 0.88f * Math.Clamp(cfg.KeyboardScale, 0.50f, 2.20f)))
-                return FingerRole.ButtonKeyboard;
-
-            if (coreButtonsActive && cfg.EnableInventoryButton
-                && IsNearPoint(nx, ny, cfg.InventoryX, cfg.InventoryY, aspect, baseR * 0.85f * Math.Clamp(cfg.InventoryScale, 0.50f, 2.20f)))
-                return FingerRole.ButtonInventory;
-
-            // 3. Check core virtual KB/M touch buttons
-            if (coreButtonsActive)
-            {
-                if (IsNearPoint(nx, ny, cfg.LeftClickX, cfg.LeftClickY, aspect, baseR * Math.Clamp(cfg.LeftClickScale, 0.50f, 2.20f)))
-                    return FingerRole.ButtonLeftClick;
-                if (IsNearPoint(nx, ny, cfg.RightClickX, cfg.RightClickY, aspect, baseR * Math.Clamp(cfg.RightClickScale, 0.50f, 2.20f)))
-                    return FingerRole.ButtonRightClick;
-                if (IsNearPoint(nx, ny, cfg.JumpX, cfg.JumpY, aspect, baseR * Math.Clamp(cfg.JumpScale, 0.50f, 2.20f)))
-                    return FingerRole.ButtonJump;
-                if (cfg.EnableCrouchButton && IsNearPoint(nx, ny, cfg.CrouchX, cfg.CrouchY, aspect, baseR * 0.92f * Math.Clamp(cfg.CrouchScale, 0.50f, 2.20f)))
-                    return FingerRole.ButtonCrouch;
-            }
-
-            // 4. Built-in Left WASD Virtual Joystick (avoids top-left hotbar slots)
+            // 2. Editable Move Joystick (works anywhere on screen; floating zone avoids top-left hotbar)
             if (joystickActive)
             {
-                if (IsNearPoint(nx, ny, cfg.JoystickX, cfg.JoystickY, aspect, cfg.JoystickRadiusScale * 1.15f))
+                if (IsNearPoint(nx, ny, cfg.JoystickX, cfg.JoystickY, aspect, cfg.JoystickRadiusScale * 1.18f))
                     return FingerRole.LeftMoveZone;
 
-                if (cfg.FloatingJoystick && nx < cfg.LeftDeadZoneRatio && ny > 0.46f)
-                    return FingerRole.LeftMoveZone;
+                if (cfg.FloatingJoystick)
+                {
+                    if (cfg.JoystickX <= 0.50f && nx < cfg.LeftDeadZoneRatio && ny > 0.44f)
+                        return FingerRole.LeftMoveZone;
+                    if (cfg.JoystickX > 0.50f && IsNearPoint(nx, ny, cfg.JoystickX, cfg.JoystickY, aspect, cfg.JoystickRadiusScale * 1.65f))
+                        return FingerRole.LeftMoveZone;
+                }
             }
 
             // 5. Left deadzone (hotbar, quick potions, settings)
@@ -1463,7 +1514,7 @@ namespace UniversalKbmBridge.Core
                 case "ADD":
                     var created = AddCustomButton(cfg, "R", "R", 1.0f, false);
                     if (created != null)
-                        Main.NewText($"Added custom button #{cfg.CustomButtons.Count} ('{created.Label}' -> {created.Binding}). Drag it or tap KEY / NAME!", new Color(110, 231, 183));
+                        Main.NewText($"Added button #{cfg.CustomButtons.Count} ('{created.Label}' -> {created.Binding}). Drag it or tap KEY / NAME!", new Color(110, 231, 183));
                     break;
 
                 case "SZ-":
@@ -1478,24 +1529,34 @@ namespace UniversalKbmBridge.Core
                     if (selCustom != null)
                     {
                         KeyPickerOpen = true;
-                        RenameModalOpen = false;
+                        CloseRenameModal();
+                    }
+                    else if (SelectedEditTarget == 9)
+                    {
+                        cfg.JoystickOutputMode = (cfg.JoystickOutputMode + 1) % 3;
+                        TrySaveConfig(cfg);
+                        string modeName = cfg.JoystickOutputMode switch
+                        {
+                            1 => "Arrow Keys + Triggers",
+                            2 => "Terraria Triggers Only (2D)",
+                            _ => "WASD + Triggers"
+                        };
+                        Main.NewText($"Move Joystick Output -> {modeName}", new Color(56, 189, 248));
                     }
                     else
                     {
-                        Main.NewText("Select a custom button (or tap + ADD) to change its keybind.", new Color(250, 204, 21));
+                        Main.NewText("Select any button or the Move Joystick to change its binding.", new Color(250, 204, 21));
                     }
                     break;
 
                 case "NAME":
                     if (selCustom != null)
                     {
-                        RenameDraft = selCustom.Label ?? "";
-                        RenameModalOpen = true;
-                        KeyPickerOpen = false;
+                        OpenRenameModal(selCustom.Label ?? "");
                     }
                     else
                     {
-                        Main.NewText("Select a custom button (or tap + ADD) to rename it.", new Color(250, 204, 21));
+                        Main.NewText("Select any button to rename it.", new Color(250, 204, 21));
                     }
                     break;
 
@@ -1506,11 +1567,11 @@ namespace UniversalKbmBridge.Core
                         _toggledCustomIndices.Remove(cIdx);
                         TrySaveConfig(cfg);
                     }
-                    else if (SelectedEditTarget == 3)
+                    else if (SelectedEditTarget == 9)
                     {
-                        cfg.ToggleCrouch = !cfg.ToggleCrouch;
-                        CrouchToggleLatched = false;
+                        cfg.FloatingJoystick = !cfg.FloatingJoystick;
                         TrySaveConfig(cfg);
+                        Main.NewText($"Move Joystick Style -> {(cfg.FloatingJoystick ? "FLOATING (follows left thumb)" : "FIXED (anchored)")}", new Color(56, 189, 248));
                     }
                     break;
 
@@ -1518,6 +1579,11 @@ namespace UniversalKbmBridge.Core
                     if (selCustom != null)
                     {
                         selCustom.ColorIndex = (selCustom.ColorIndex + 1) % ProfileManager.ButtonPalette.Length;
+                        TrySaveConfig(cfg);
+                    }
+                    else if (SelectedEditTarget == 9)
+                    {
+                        cfg.JoystickColorIndex = (cfg.JoystickColorIndex + 1) % ProfileManager.ButtonPalette.Length;
                         TrySaveConfig(cfg);
                     }
                     break;
@@ -1543,12 +1609,12 @@ namespace UniversalKbmBridge.Core
                     {
                         _lastResetConfirmTicks = 0;
                         ResetButtonPositions(cfg);
-                        Main.NewText("Universal KB/M Bridge: Layout reset to v0.6.1 defaults.", new Color(110, 231, 183));
+                        Main.NewText("Universal KB/M Bridge: Layout reset to v0.6.2 defaults.", new Color(110, 231, 183));
                     }
                     else
                     {
                         _lastResetConfirmTicks = nowTicks;
-                        Main.NewText("Tap RST again within 3s to confirm resetting all button positions.", new Color(250, 204, 21));
+                        Main.NewText("Tap RST again within 3s to confirm resetting all controls to defaults.", new Color(250, 204, 21));
                     }
                     break;
                 }
@@ -1556,12 +1622,19 @@ namespace UniversalKbmBridge.Core
                 case "DEL":
                     if (selCustom != null)
                     {
+                        string removedName = selCustom.Label;
                         DeleteCustomButton(cfg, cIdx);
-                        Main.NewText("Deleted selected custom button.", new Color(248, 113, 113));
+                        Main.NewText($"Deleted button '{removedName}'.", new Color(248, 113, 113));
+                    }
+                    else if (SelectedEditTarget == 9)
+                    {
+                        cfg.EnableVirtualJoystick = !cfg.EnableVirtualJoystick;
+                        TrySaveConfig(cfg);
+                        Main.NewText($"Move Joystick: {(cfg.EnableVirtualJoystick ? "SHOWN" : "HIDDEN (tap stick outline in EDIT to restore)")}", new Color(250, 204, 21));
                     }
                     else
                     {
-                        Main.NewText("Only custom buttons can be deleted (core buttons can be toggled in Mod Config).", new Color(250, 204, 21));
+                        Main.NewText("Select any button to delete it, or select the Move Joystick to hide/show it.", new Color(250, 204, 21));
                     }
                     break;
 
@@ -1627,20 +1700,20 @@ namespace UniversalKbmBridge.Core
 
             if (EditStudioLayout.GetRenameCancelRect().Contains(nx, ny) || !EditStudioLayout.GetRenamePanelRect().Contains(nx, ny))
             {
-                RenameModalOpen = false;
+                CloseRenameModal();
                 return;
             }
 
             if (EditStudioLayout.GetRenameOkRect().Contains(nx, ny))
             {
-                int cIdx = SelectedCustomIndex;
-                if (cIdx >= 0 && cfg.CustomButtons != null && cIdx < cfg.CustomButtons.Count)
-                {
-                    cfg.CustomButtons[cIdx].Label = SanitizeLabel(RenameDraft);
-                    TrySaveConfig(cfg);
-                    Main.NewText($"Renamed button #{cIdx + 1} to '{cfg.CustomButtons[cIdx].Label}'", new Color(110, 231, 183));
-                }
-                RenameModalOpen = false;
+                CommitRenameDraft(cfg);
+                return;
+            }
+
+            if (EditStudioLayout.GetRenameNativeKbRect().Contains(nx, ny) || EditStudioLayout.GetRenamePreviewRect().Contains(nx, ny))
+            {
+                PlayerInput.WritingText = true;
+                LauncherOverlaySuppressor.TryShowNativeKeyboard(openChatFallback: false);
                 return;
             }
 
@@ -1681,7 +1754,7 @@ namespace UniversalKbmBridge.Core
         {
             float baseR = cfg.ButtonRadiusScale * 1.15f;
 
-            // Custom buttons first (topmost)
+            // All unified buttons first (topmost drawn wins overlap)
             if (cfg.CustomButtons != null)
             {
                 for (int i = cfg.CustomButtons.Count - 1; i >= 0; i--)
@@ -1694,14 +1767,10 @@ namespace UniversalKbmBridge.Core
                 }
             }
 
-            if (IsNearPoint(nx, ny, cfg.LeftClickX, cfg.LeftClickY, aspect, baseR * Math.Clamp(cfg.LeftClickScale, 0.50f, 2.20f))) return 0;
-            if (IsNearPoint(nx, ny, cfg.RightClickX, cfg.RightClickY, aspect, baseR * Math.Clamp(cfg.RightClickScale, 0.50f, 2.20f))) return 1;
-            if (IsNearPoint(nx, ny, cfg.JumpX, cfg.JumpY, aspect, baseR * Math.Clamp(cfg.JumpScale, 0.50f, 2.20f))) return 2;
-            if (cfg.EnableCrouchButton && IsNearPoint(nx, ny, cfg.CrouchX, cfg.CrouchY, aspect, baseR * Math.Clamp(cfg.CrouchScale, 0.50f, 2.20f))) return 3;
-            if (cfg.EnableSettingsButton && IsNearPoint(nx, ny, cfg.SettingsX, cfg.SettingsY, aspect, baseR * Math.Clamp(cfg.SettingsScale, 0.50f, 2.20f))) return 6;
-            if (cfg.EnableKeyboardButton && IsNearPoint(nx, ny, cfg.KeyboardX, cfg.KeyboardY, aspect, baseR * Math.Clamp(cfg.KeyboardScale, 0.50f, 2.20f))) return 7;
-            if (cfg.EnableInventoryButton && IsNearPoint(nx, ny, cfg.InventoryX, cfg.InventoryY, aspect, baseR * Math.Clamp(cfg.InventoryScale, 0.50f, 2.20f))) return 8;
-            if (cfg.EnableVirtualJoystick && IsNearPoint(nx, ny, cfg.JoystickX, cfg.JoystickY, aspect, cfg.JoystickRadiusScale * 1.15f)) return 9;
+            // Joystick is always selectable in EDIT mode (even when hidden) so users can reposition or re-show it
+            if (IsNearPoint(nx, ny, cfg.JoystickX, cfg.JoystickY, aspect, cfg.JoystickRadiusScale * 1.15f))
+                return 9;
+
             return -1;
         }
 
@@ -1731,14 +1800,7 @@ namespace UniversalKbmBridge.Core
                 if (dy < bestDy) { bestDy = dy; snapY = oy; }
             }
 
-            Consider(0, cfg.LeftClickX, cfg.LeftClickY);
-            Consider(1, cfg.RightClickX, cfg.RightClickY);
-            Consider(2, cfg.JumpX, cfg.JumpY);
-            if (cfg.EnableCrouchButton) Consider(3, cfg.CrouchX, cfg.CrouchY);
-            if (cfg.EnableSettingsButton) Consider(6, cfg.SettingsX, cfg.SettingsY);
-            if (cfg.EnableKeyboardButton) Consider(7, cfg.KeyboardX, cfg.KeyboardY);
-            if (cfg.EnableInventoryButton) Consider(8, cfg.InventoryX, cfg.InventoryY);
-            if (cfg.EnableVirtualJoystick) Consider(9, cfg.JoystickX, cfg.JoystickY);
+            Consider(9, cfg.JoystickX, cfg.JoystickY);
             if (cfg.ShowQuickDock) Consider(10, cfg.QuickDockX, cfg.QuickDockY);
             if (cfg.CustomButtons != null)
             {
@@ -1750,7 +1812,7 @@ namespace UniversalKbmBridge.Core
             }
 
             // Also snap Quick Dock cleanly to horizontal screen center (0.50)
-            if (target == 10 && MathF.Abs(bx - 0.50f) < alignTol)
+            if (target == 10 && MathF.Abs(curX - 0.50f) < alignTol)
                 snapX = 0.50f;
 
             if (snapX >= 0f)
@@ -1760,7 +1822,7 @@ namespace UniversalKbmBridge.Core
             }
             else
             {
-                bx = MathF.Round(bx * 100f) / 100f;
+                bx = MathF.Round(curX * 100f) / 100f;
             }
 
             if (snapY >= 0f)
@@ -1770,7 +1832,7 @@ namespace UniversalKbmBridge.Core
             }
             else
             {
-                by = MathF.Round(by * 100f) / 100f;
+                by = MathF.Round(curY * 100f) / 100f;
             }
         }
 
@@ -1785,8 +1847,8 @@ namespace UniversalKbmBridge.Core
             }
             else if (target == 9)
             {
-                bx = Math.Clamp(nx, 0.06f, 0.42f);
-                by = Math.Clamp(ny, 0.45f, 0.92f);
+                bx = Math.Clamp(nx, 0.06f, 0.94f);
+                by = Math.Clamp(ny, 0.14f, 0.92f);
             }
 
             ApplyEditSnap(cfg, target, ref bx, ref by);
@@ -1802,17 +1864,15 @@ namespace UniversalKbmBridge.Core
                 return;
             }
 
-            switch (target)
+            if (target == 9)
             {
-                case 0: cfg.LeftClickX = bx; cfg.LeftClickY = by; break;
-                case 1: cfg.RightClickX = bx; cfg.RightClickY = by; break;
-                case 2: cfg.JumpX = bx; cfg.JumpY = by; break;
-                case 3: cfg.CrouchX = bx; cfg.CrouchY = by; break;
-                case 6: cfg.SettingsX = bx; cfg.SettingsY = by; break;
-                case 7: cfg.KeyboardX = bx; cfg.KeyboardY = by; break;
-                case 8: cfg.InventoryX = bx; cfg.InventoryY = by; break;
-                case 9: cfg.JoystickX = bx; cfg.JoystickY = by; break;
-                case 10: cfg.QuickDockX = bx; cfg.QuickDockY = by; break;
+                cfg.JoystickX = bx;
+                cfg.JoystickY = by;
+            }
+            else if (target == 10)
+            {
+                cfg.QuickDockX = bx;
+                cfg.QuickDockY = by;
             }
         }
 
