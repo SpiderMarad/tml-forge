@@ -1,3 +1,3 @@
-Universal KB/M Bridge (v0.7.2)
+Universal KB/M Bridge (v0.7.3)
 Standalone touch & physical GamePad bridge for PC keyboard/mouse-only mods on tML Pocket Launcher 0.2.1 & 0.2.2+.
-v0.7.2 adds native tML Pocket Launcher texture-pack skinning for BOTH Fargo (Fargo layout.zip / TML_FARGO_CONTROL_ART) and Default SVG (默认布局.zip / TML_DRAWN_CONTROL_ART) alongside Glass, with 1-tap live style switching in Edit Studio, Quick Dock SENS panel, Mod Config, and /kbm style [fargo|svg|glass].
+v0.7.3 adds Calamity style (TML_CALAMITY_CONTROL_ART + garnet/gold fallback) alongside Fargo, Default SVG, and Glass, fully skins the KBM Quick Dock, Edit Studio, SENS panel, Key Picker, and Rename bar to match the active style using native 9-slice MenuChrome textures, and permanently removes the built-in icon picker section.
