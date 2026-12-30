@@ -12,6 +12,9 @@ namespace UniversalKbmBridge.Config
         [DefaultValue("E")]
         public string Binding = "E";
 
+        [DefaultValue("")]
+        public string Icon = "";
+
         [DefaultValue(false)]
         public bool IsToggle = false;
 
@@ -38,10 +41,11 @@ namespace UniversalKbmBridge.Config
         {
         }
 
-        public CustomTouchButton(string label, string binding, bool isToggle, float x, float y, float scale = 1.0f, int colorIndex = 0)
+        public CustomTouchButton(string label, string binding, bool isToggle, float x, float y, float scale = 1.0f, int colorIndex = 0, string icon = "")
         {
             Label = label ?? "BTN";
             Binding = binding ?? "E";
+            Icon = icon ?? "";
             IsToggle = isToggle;
             X = x;
             Y = y;
@@ -52,7 +56,8 @@ namespace UniversalKbmBridge.Config
         public override string ToString()
         {
             string mode = IsToggle ? "Toggle" : "Hold";
-            return $"{Label} -> {Binding} ({Scale:0.00}x, {mode})";
+            string iconTag = !string.IsNullOrEmpty(Icon) && !Icon.Equals("None", StringComparison.OrdinalIgnoreCase) ? $" [{Icon}]" : "";
+            return $"{Label}{iconTag} -> {Binding} ({Scale:0.00}x, {mode})";
         }
 
         public override bool Equals(object obj)
@@ -62,6 +67,7 @@ namespace UniversalKbmBridge.Config
 
             return string.Equals(Label, other.Label, StringComparison.Ordinal)
                 && string.Equals(Binding, other.Binding, StringComparison.Ordinal)
+                && string.Equals(Icon ?? "", other.Icon ?? "", StringComparison.Ordinal)
                 && IsToggle == other.IsToggle
                 && MathF.Abs(X - other.X) < 0.0005f
                 && MathF.Abs(Y - other.Y) < 0.0005f
@@ -71,7 +77,7 @@ namespace UniversalKbmBridge.Config
 
         public override int GetHashCode()
         {
-            return HashCode.Combine(Label, Binding, IsToggle, X, Y, Scale, ColorIndex);
+            return HashCode.Combine(Label, Binding, Icon ?? "", IsToggle, X, Y, Scale, ColorIndex);
         }
     }
 }
