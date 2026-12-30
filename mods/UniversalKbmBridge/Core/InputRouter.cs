@@ -43,7 +43,6 @@ namespace UniversalKbmBridge.Core
         public static bool SensPanelOpen;
         public static int SelectedEditTarget = -1;
         public static bool KeyPickerOpen;
-        public static bool IconPickerOpen;
         public static bool RenameModalOpen;
 
         // Live Hold-and-Swipe Radial Wheel state
@@ -55,7 +54,6 @@ namespace UniversalKbmBridge.Core
         private static string _radialPulseBinding = "";
         private static int _radialPulseFrames;
         public static string RenameDraft = "";
-        public static string RenameDraftIcon = "";
         public static string RenameNotice = "";
 
         // Active alignment snap guide lines while dragging in EDIT mode (-1 = none)
@@ -118,14 +116,29 @@ namespace UniversalKbmBridge.Core
             }
         }
 
-        public static void OpenRenameModal(string initialLabel, string initialIcon = "")
+        public static string StripUnrenderableChars(string text, int maxLen = 8)
         {
-            RenameDraft = OverlayIcons.StripUnrenderableChars(initialLabel ?? "", 8);
-            RenameDraftIcon = (initialIcon ?? "").Equals("None", StringComparison.OrdinalIgnoreCase) ? "" : (initialIcon ?? "");
+            if (string.IsNullOrEmpty(text))
+                return string.Empty;
+
+            var chars = new char[Math.Min(maxLen, text.Length)];
+            int n = 0;
+            for (int i = 0; i < text.Length && n < maxLen; i++)
+            {
+                char c = text[i];
+                if (c < 32 || c == 127 || char.IsSurrogate(c) || c == '\uFE0F' || c == '\u200D' || (c >= '\u2300' && c <= '\u2BFF'))
+                    continue;
+                chars[n++] = c;
+            }
+            return new string(chars, 0, n);
+        }
+
+        public static void OpenRenameModal(string initialLabel)
+        {
+            RenameDraft = StripUnrenderableChars(initialLabel ?? "", 8);
             RenameNotice = "";
             RenameModalOpen = true;
             KeyPickerOpen = false;
-            IconPickerOpen = false;
             Main.clrInput();
             PlayerInput.WritingText = true;
             LauncherOverlaySuppressor.TryShowNativeKeyboard(openChatFallback: false);
@@ -145,25 +158,11 @@ namespace UniversalKbmBridge.Core
                 string updated = Main.GetInputText(current);
                 if (updated != null && !string.Equals(updated, current, StringComparison.Ordinal))
                 {
-                    if (OverlayIcons.TryMatchEmoji(updated, out string matchedIcon))
-                    {
-                        RenameDraftIcon = matchedIcon;
-                        RenameDraft = OverlayIcons.StripUnrenderableChars(updated, 8);
-                        RenameNotice = $"Mapped emoji -> {matchedIcon} icon! Tap SAVE or press Enter.";
-                    }
-                    else if (OverlayIcons.ContainsUnrenderableEmoji(updated))
-                    {
-                        RenameDraft = OverlayIcons.StripUnrenderableChars(updated, 8);
-                        RenameNotice = "Terraria's font has no raw emojis — tap ICONS for 18 crisp icons!";
-                    }
-                    else
-                    {
-                        string cleaned = OverlayIcons.StripUnrenderableChars(updated, 8);
-                        if (cleaned.Length > current.Length)
-                            RenameDraftIcon = "";
-                        RenameDraft = cleaned;
-                        RenameNotice = "";
-                    }
+                    string cleaned = StripUnrenderableChars(updated, 8);
+                    RenameNotice = (cleaned.Length < updated.Length && updated.Length <= 8)
+                        ? "Unsupported symbols/emojis skipped (Terraria bitmap font)."
+                        : "";
+                    RenameDraft = cleaned;
                 }
 
                 if (Main.inputTextEnter)
@@ -189,21 +188,10 @@ namespace UniversalKbmBridge.Core
             if (cfg != null && cIdx >= 0 && cfg.CustomButtons != null && cIdx < cfg.CustomButtons.Count)
             {
                 CustomTouchButton btn = cfg.CustomButtons[cIdx];
-                if (!string.IsNullOrEmpty(RenameDraftIcon))
-                {
-                    btn.Icon = RenameDraftIcon;
-                    if (!string.IsNullOrWhiteSpace(RenameDraft))
-                        btn.Label = SanitizeLabel(RenameDraft);
-                    TrySaveConfig(cfg);
-                    Main.NewText($"Updated button #{cIdx + 1} -> {btn.Icon} icon.", new Color(110, 231, 183));
-                }
-                else
-                {
-                    btn.Label = SanitizeLabel(RenameDraft);
-                    btn.Icon = "None";
-                    TrySaveConfig(cfg);
-                    Main.NewText($"Renamed button #{cIdx + 1} to '{btn.Label}'", new Color(110, 231, 183));
-                }
+                btn.Label = SanitizeLabel(RenameDraft);
+                btn.Icon = "";
+                TrySaveConfig(cfg);
+                Main.NewText($"Renamed button #{cIdx + 1} to '{btn.Label}'", new Color(110, 231, 183));
             }
             CloseRenameModal();
         }
@@ -221,9 +209,7 @@ namespace UniversalKbmBridge.Core
             _radialPulseFrames = 0;
             SelectedEditTarget = -1;
             KeyPickerOpen = false;
-            IconPickerOpen = false;
             RenameDraft = "";
-            RenameDraftIcon = "";
             RenameNotice = "";
             CrouchToggleLatched = false;
             _toggledCustomIndices.Clear();
@@ -265,7 +251,6 @@ namespace UniversalKbmBridge.Core
             _radialFingerId = -1;
             LayoutEditMode = enabled;
             KeyPickerOpen = false;
-            IconPickerOpen = false;
             ActiveSnapGuideX = -1f;
             ActiveSnapGuideY = -1f;
             _draggingTarget = -1;
@@ -332,7 +317,6 @@ namespace UniversalKbmBridge.Core
             cfg.CustomButtons.RemoveAt(index);
             _toggledCustomIndices.Clear();
             KeyPickerOpen = false;
-            IconPickerOpen = false;
             CloseRenameModal();
 
             if (cfg.CustomButtons.Count == 0)
@@ -461,7 +445,7 @@ namespace UniversalKbmBridge.Core
                 HandleLayoutEditDrag(snap, cfg, now);
                 output.Mode = snap.LockLatched ? BridgeMode.RelativeLock : BridgeMode.Passthrough;
                 output.EditModeFreeze = true;
-                output.ActiveRolesSummary = KeyPickerOpen ? "EDIT-KEYPICKER" : (IconPickerOpen ? "EDIT-ICONPICKER" : (RenameModalOpen ? "EDIT-RENAME" : "EDIT-STUDIO"));
+                output.ActiveRolesSummary = KeyPickerOpen ? "EDIT-KEYPICKER" : (RenameModalOpen ? "EDIT-RENAME" : "EDIT-STUDIO");
                 return output;
             }
 
@@ -1318,7 +1302,7 @@ namespace UniversalKbmBridge.Core
         {
             if (cfg == null)
                 return;
-            cfg.VisualStyle = (BridgeVisualStyle)(((int)cfg.VisualStyle + 1) % 3);
+            cfg.VisualStyle = LauncherSkinLoader.NextStyle(cfg.VisualStyle);
             TrySaveConfig(cfg);
             Main.NewText($"Control Style -> {LauncherSkinLoader.GetStyleDisplayName(cfg.VisualStyle)}", new Color(56, 189, 248));
         }
@@ -1620,7 +1604,7 @@ namespace UniversalKbmBridge.Core
                     if (tf.IsPressed && HandleEditPress(tf.NormX, tf.NormY, aspect, cfg, now, tf.Id))
                         return;
                 }
-                else if (_draggingTarget >= 0 && tf.Id == _draggingFingerId && !KeyPickerOpen && !IconPickerOpen && !RenameModalOpen)
+                else if (_draggingTarget >= 0 && tf.Id == _draggingFingerId && !KeyPickerOpen && !RenameModalOpen)
                 {
                     if (!_dragMovedSignificantly)
                     {
@@ -1646,7 +1630,7 @@ namespace UniversalKbmBridge.Core
                 {
                     HandleEditPress(nx, ny, aspect, cfg, now, -99);
                 }
-                else if (_draggingTarget >= 0 && !KeyPickerOpen && !IconPickerOpen && !RenameModalOpen)
+                else if (_draggingTarget >= 0 && !KeyPickerOpen && !RenameModalOpen)
                 {
                     if (!_dragMovedSignificantly)
                     {
@@ -1675,14 +1659,7 @@ namespace UniversalKbmBridge.Core
                 return true;
             }
 
-            // 2. Visual Icon Picker modal
-            if (IconPickerOpen)
-            {
-                TryHandleIconPickerTap(nx, ny, cfg, now);
-                return true;
-            }
-
-            // 3. Key Picker modal
+            // 2. Key Picker modal
             if (KeyPickerOpen)
             {
                 TryHandleKeyPickerTap(nx, ny, cfg, now);
@@ -1807,8 +1784,7 @@ namespace UniversalKbmBridge.Core
                     if (selCustom != null)
                     {
                         KeyPickerOpen = true;
-                        IconPickerOpen = false;
-                        CloseRenameModal();
+                                    CloseRenameModal();
                     }
                     else if (SelectedEditTarget == 9)
                     {
@@ -1831,24 +1807,11 @@ namespace UniversalKbmBridge.Core
                 case "NAME":
                     if (selCustom != null)
                     {
-                        OpenRenameModal(selCustom.Label ?? "", selCustom.Icon ?? "");
+                        OpenRenameModal(selCustom.Label ?? "");
                     }
                     else
                     {
                         Main.NewText("Select any button to rename it.", new Color(250, 204, 21));
-                    }
-                    break;
-
-                case "ICON":
-                    if (selCustom != null)
-                    {
-                        IconPickerOpen = true;
-                        KeyPickerOpen = false;
-                        CloseRenameModal();
-                    }
-                    else
-                    {
-                        Main.NewText("Select any button to pick a crisp icon.", new Color(250, 204, 21));
                     }
                     break;
 
@@ -1934,17 +1897,17 @@ namespace UniversalKbmBridge.Core
                     break;
                 }
 
-                case "OP-":
-                    cfg.VirtualButtonOpacity = MathF.Round(Math.Clamp(cfg.VirtualButtonOpacity - 0.10f, 0.15f, 1.00f) * 100f) / 100f;
+                case "OP":
+                {
+                    float curOp = cfg.VirtualButtonOpacity;
+                    cfg.VirtualButtonOpacity = curOp < 0.42f ? 0.50f
+                        : (curOp < 0.62f ? 0.70f
+                        : (curOp < 0.80f ? 0.85f
+                        : (curOp < 0.96f ? 1.00f : 0.35f)));
                     TrySaveConfig(cfg);
                     Main.NewText($"Button Opacity -> {(int)(cfg.VirtualButtonOpacity * 100f)}%", new Color(56, 189, 248));
                     break;
-
-                case "OP+":
-                    cfg.VirtualButtonOpacity = MathF.Round(Math.Clamp(cfg.VirtualButtonOpacity + 0.10f, 0.15f, 1.00f) * 100f) / 100f;
-                    TrySaveConfig(cfg);
-                    Main.NewText($"Button Opacity -> {(int)(cfg.VirtualButtonOpacity * 100f)}%", new Color(56, 189, 248));
-                    break;
+                }
 
                 case "LBL":
                     cfg.ShowMiniLabelWithIcon = !cfg.ShowMiniLabelWithIcon;
@@ -1959,7 +1922,7 @@ namespace UniversalKbmBridge.Core
                     {
                         _lastResetConfirmTicks = 0;
                         ResetButtonPositions(cfg);
-                        Main.NewText("Universal KB/M Bridge: Layout reset to v0.7.2 defaults.", new Color(110, 231, 183));
+                        Main.NewText("Universal KB/M Bridge: Layout reset to v0.7.3 defaults.", new Color(110, 231, 183));
                     }
                     else
                     {
@@ -2041,44 +2004,6 @@ namespace UniversalKbmBridge.Core
             }
         }
 
-        private static void TryHandleIconPickerTap(float nx, float ny, BridgeConfig cfg, long now)
-        {
-            if (_lastEditUiTapTicks > 0 && ((now - _lastEditUiTapTicks) * 1000.0 / Stopwatch.Frequency) < 150.0)
-                return;
-
-            _lastEditUiTapTicks = now;
-
-            if (EditStudioLayout.GetIconPickerCloseRect().Contains(nx, ny) || !EditStudioLayout.GetIconPickerPanelRect().Contains(nx, ny))
-            {
-                IconPickerOpen = false;
-                return;
-            }
-
-            int cIdx = SelectedCustomIndex;
-            if (cIdx < 0 || cfg.CustomButtons == null || cIdx >= cfg.CustomButtons.Count)
-            {
-                IconPickerOpen = false;
-                return;
-            }
-
-            string[] choices = OverlayIcons.PickerOrder;
-            for (int i = 0; i < choices.Length; i++)
-            {
-                if (!EditStudioLayout.GetIconPickerCellRect(i).Contains(nx, ny))
-                    continue;
-
-                CustomTouchButton btn = cfg.CustomButtons[cIdx];
-                string chosen = choices[i];
-                btn.Icon = chosen;
-                TrySaveConfig(cfg);
-                IconPickerOpen = false;
-                Main.NewText(chosen == "None"
-                    ? $"Button '{btn.Label}' set to text label."
-                    : $"Button '{btn.Label}' icon -> {chosen}", new Color(110, 231, 183));
-                return;
-            }
-        }
-
         private static void TryHandleRenameTap(float nx, float ny, BridgeConfig cfg, long now)
         {
             if (_lastEditUiTapTicks > 0 && ((now - _lastEditUiTapTicks) * 1000.0 / Stopwatch.Frequency) < 130.0)
@@ -2101,18 +2026,10 @@ namespace UniversalKbmBridge.Core
             if (EditStudioLayout.GetRenameClearRect().Contains(nx, ny))
             {
                 RenameDraft = "";
-                RenameDraftIcon = "";
                 RenameNotice = "";
                 Main.clrInput();
                 PlayerInput.WritingText = true;
                 LauncherOverlaySuppressor.TryShowNativeKeyboard(openChatFallback: false);
-                return;
-            }
-
-            if (EditStudioLayout.GetRenameIconRect().Contains(nx, ny))
-            {
-                CloseRenameModal();
-                IconPickerOpen = true;
                 return;
             }
 
