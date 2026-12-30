@@ -24,7 +24,8 @@ namespace UniversalKbmBridge.Core
         QuickBuff,
         SmartCursor,
         ShowKeyboard,
-        OpenSettings
+        OpenSettings,
+        RadialWheel
     }
 
     public static class ProfileManager
@@ -48,10 +49,11 @@ namespace UniversalKbmBridge.Core
         public static readonly string[] KeyPickerChoices = new[]
         {
             "E", "R", "F", "Q", "G", "C", "V", "X", "Z", "T",
-            "B", "H", "J", "M", "K", "Tab", "LeftShift", "LeftControl", "LeftAlt", "Space",
+            "B", "H", "J", "M", "K", "I", "O", "P", "U", "N",
+            "Tab", "LeftShift", "LeftControl", "LeftAlt", "Space", "Enter", "Esc", "F1", "F2", "F3",
             "1", "2", "3", "4", "5", "6", "7", "8", "9", "0",
-            "F1", "F2", "F3", "F4", "F5", "Esc", "LMB", "RMB", "MMB", "WheelUp",
-            "WheelDown", "Jump", "Inventory", "Hook", "Mount", "Heal", "Mana", "Buff", "Settings", "Keyboard"
+            "F4", "F5", "F6", "LMB", "RMB", "MMB", "WheelUp", "WheelDown", "Jump", "Inventory",
+            "Hook", "Mount", "Heal", "Mana", "Buff", "Smart", "Settings", "Keyboard", "Radial", "L"
         };
 
         public static Color GetAccentColor(int colorIndex)
@@ -87,12 +89,22 @@ namespace UniversalKbmBridge.Core
             };
         }
 
+        public static bool IsHybridLauncherMode(BridgeConfig cfg)
+        {
+            return cfg != null
+                && !cfg.AutoHideLauncherOverlay
+                && !cfg.LockPcHudOnTouch
+                && cfg.AutoHideBridgeWhenLauncherVisible;
+        }
+
         public static bool ShouldShowCoreButtons(BridgeConfig cfg, BridgeMode mode, bool editMode)
         {
             if (cfg == null || !cfg.ShowVirtualButtons)
                 return false;
             if (editMode)
                 return true;
+            if (IsHybridLauncherMode(cfg))
+                return false;
             if (cfg.ProfileMode == BridgeProfileMode.ThreeDFpsLock)
                 return true;
             if (cfg.AutoHideLauncherOverlay && !cfg.AutoHideOnlyInLockMode)
@@ -108,6 +120,8 @@ namespace UniversalKbmBridge.Core
                 return false;
             if (editMode)
                 return true;
+            if (IsHybridLauncherMode(cfg))
+                return false;
             if (cfg.ShowCustomButtonsOutsideLock)
                 return true;
             return ShouldShowCoreButtons(cfg, mode, false);
@@ -119,6 +133,8 @@ namespace UniversalKbmBridge.Core
                 return false;
             if (editMode)
                 return true;
+            if (IsHybridLauncherMode(cfg))
+                return false;
             if (cfg.AutoHideLauncherOverlay && !cfg.AutoHideOnlyInLockMode)
                 return true;
             return !cfg.VirtualButtonsOnlyInLockMode || mode == BridgeMode.RelativeLock;
@@ -151,6 +167,7 @@ namespace UniversalKbmBridge.Core
                 "SMARTCURSOR" or "SMART" => "SMRT",
                 "KEYBOARD" or "SHOWKEYBOARD" or "KB" => "KB",
                 "SETTINGS" or "PAUSE" or "MENU" => "SET",
+                "RADIAL" or "WHEEL" or "RADIALWHEEL" => "RAD",
                 _ => u.Length > 6 ? u.Substring(0, 6) : u
             };
         }
@@ -231,6 +248,12 @@ namespace UniversalKbmBridge.Core
                 case "PAUSE":
                 case "MENU":
                     kind = SpecialBindingKind.OpenSettings;
+                    return true;
+                case "RAD":
+                case "RADIAL":
+                case "WHEEL":
+                case "RADIALWHEEL":
+                    kind = SpecialBindingKind.RadialWheel;
                     return true;
             }
 
