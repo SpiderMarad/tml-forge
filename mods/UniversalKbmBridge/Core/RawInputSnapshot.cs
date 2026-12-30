@@ -16,6 +16,8 @@ namespace UniversalKbmBridge.Core
     {
         Ignored,
         QuickDock,
+        SensPanel,
+        RadialWheel,
         CameraLook,
         LeftMoveZone,
         HotbarSlot,
