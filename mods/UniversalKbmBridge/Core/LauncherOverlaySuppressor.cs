@@ -288,11 +288,11 @@ namespace UniversalKbmBridge.Core
                     }
                 }
 
-                logger?.Info($"UniversalKbmBridge v0.6.3: LauncherOverlaySuppressor DirectML={_directLauncherKbmHooked}, TouchPanelHook={_touchPanelHooked}, scanned {_launcherAssemblies.Count} launcher asm(s), hooked {_hookedTargets.Count} target(s).");
+                logger?.Info($"UniversalKbmBridge v0.7.0: LauncherOverlaySuppressor DirectML={_directLauncherKbmHooked}, TouchPanelHook={_touchPanelHooked}, scanned {_launcherAssemblies.Count} launcher asm(s), hooked {_hookedTargets.Count} target(s).");
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.6.3: LauncherOverlaySuppressor load warning: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.7.0: LauncherOverlaySuppressor load warning: {ex.Message}");
             }
         }
 
@@ -399,7 +399,7 @@ namespace UniversalKbmBridge.Core
 
         public static void PrintProbeReport(bool verbose = false)
         {
-            Main.NewText($"[KBM Probe v0.6.3] Suppress={StatusSummary} | NativeKB={(CanShowNativeKeyboard ? "OK" : "n/a")}", new Color(56, 189, 248));
+            Main.NewText($"[KBM Probe v0.7.0] Suppress={StatusSummary} | NativeKB={(CanShowNativeKeyboard ? "OK" : "n/a")}", new Color(56, 189, 248));
             Main.NewText($"  Launcher Asms ({_launcherAssemblies.Count}): {(_launcherAssemblies.Count > 0 ? string.Join(", ", _launcherAssemblies) : "none matched")}", new Color(203, 213, 225));
             Main.NewText($"  Matched Layers ({_matchedLayers.Count}): {(_matchedLayers.Count > 0 ? string.Join(", ", _matchedLayers) : "none")}", new Color(110, 231, 183));
             Main.NewText($"  Hooked Targets ({_hookedTargets.Count}): {(_hookedTargets.Count > 0 ? string.Join(", ", _hookedTargets) : "none")}", new Color(250, 204, 21));
@@ -814,10 +814,42 @@ namespace UniversalKbmBridge.Core
                         }
                     }
                 }
+
+                // 4. Sync native cursor visibility on tML Pocket Launcher 0.2.2+ (MobileJoystickSystem.HideNativeCursor)
+                //    Hides Terraria's 2D cursor cleanly while 3D cursor lock is latched, and reveals it in Blue PC Inventory/menus.
+                Type mjsType = asm.GetType("MobileJoystick.MobileJoystickSystem");
+                if (mjsType != null)
+                {
+                    PropertyInfo hideCursorProp = mjsType.GetProperty("HideNativeCursor", anyStatic);
+                    MethodInfo hideCursorGet = hideCursorProp?.GetGetMethod(true);
+                    if (hideCursorGet != null && hideCursorGet.ReturnType == typeof(bool))
+                    {
+                        try
+                        {
+                            MonoModHooks.Add(hideCursorGet, new Func<Func<bool>, bool>(orig =>
+                            {
+                                if (_lockPcHudNow && !Main.gameMenu && !IsLauncherHudEditorOpen())
+                                {
+                                    bool uiOpen = RawInputCollector.IsUiOpen();
+                                    if (VirtualKbmEmitter.IsLockLatched && !uiOpen && !InputRouter.LayoutEditMode)
+                                        return true;
+                                    if (uiOpen)
+                                        return false;
+                                }
+                                return orig();
+                            }));
+                            _hookedTargets.Add("MobileJoystickSystem.HideNativeCursor");
+                        }
+                        catch (Exception ex)
+                        {
+                            logger?.Debug($"UniversalKbmBridge: MobileJoystickSystem.HideNativeCursor hook skipped: {ex.Message}");
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.6.3: MobileLauncher.Gameplay targeted hook warning: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.7.0: MobileLauncher.Gameplay targeted hook warning: {ex.Message}");
             }
         }
 
@@ -943,7 +975,7 @@ namespace UniversalKbmBridge.Core
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.6.3: TouchPanel.GetState hook skipped: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.7.0: TouchPanel.GetState hook skipped: {ex.Message}");
                 return false;
             }
         }
