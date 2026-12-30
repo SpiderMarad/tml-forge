@@ -110,7 +110,7 @@ namespace UniversalKbmBridge
         public override CommandType Type => CommandType.Chat;
         public override string Command => "kbm";
         public override string Usage => "/kbm [edit|add|rename|resize|bind|del|list|hud|hide|probe|reset]";
-        public override string Description => "Control Universal KB/M Bridge v0.6.3 (add/rename/resize/bind custom touch buttons, edit studio, auto-hide).";
+        public override string Description => "Control Universal KB/M Bridge v0.7.0 (add/rename/resize/bind custom touch buttons, edit studio, auto-hide).";
 
         public override void Action(CommandCaller caller, string input, string[] args)
         {
@@ -281,6 +281,92 @@ namespace UniversalKbmBridge
                     }
                     break;
 
+                case "sens":
+                    if (cfg != null)
+                    {
+                        if (args.Length >= 2 && float.TryParse(args[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float spd))
+                        {
+                            cfg.TouchLookSensitivity = Math.Clamp(spd, 0.05f, 2.0f);
+                            if (args.Length >= 3 && float.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float ysc))
+                                cfg.VerticalSensitivityMultiplier = Math.Clamp(ysc, 0.20f, 1.50f);
+                            if (args.Length >= 4 && int.TryParse(args[3], out int cap))
+                                cfg.MaxTurnPixelsPerFrame = Math.Clamp(cap, 6, 60);
+                            InputRouter.SaveConfigNow(cfg);
+                            Main.NewText($"Camera Sens -> Speed:{cfg.TouchLookSensitivity:0.00}x Y:{cfg.VerticalSensitivityMultiplier:0.00}x Cap:{cfg.MaxTurnPixelsPerFrame}px Accel:{(cfg.EnableLookAcceleration ? "ON" : "OFF")}", new Color(110, 231, 183));
+                        }
+                        else
+                        {
+                            InputRouter.SensPanelOpen = !InputRouter.SensPanelOpen;
+                            Main.NewText($"Sensitivity Mini-Panel: {(InputRouter.SensPanelOpen ? "OPEN" : "CLOSED")} (or /kbm sens <speed> [yScale] [cap])", new Color(56, 189, 248));
+                        }
+                    }
+                    break;
+
+                case "accel":
+                    if (cfg != null)
+                    {
+                        cfg.EnableLookAcceleration = !cfg.EnableLookAcceleration;
+                        InputRouter.SaveConfigNow(cfg);
+                        Main.NewText($"Touch Look Acceleration: {(cfg.EnableLookAcceleration ? "ON" : "OFF")}", new Color(56, 189, 248));
+                    }
+                    break;
+
+                case "opacity":
+                    if (cfg != null && args.Length >= 2 && float.TryParse(args[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float op))
+                    {
+                        cfg.VirtualButtonOpacity = Math.Clamp(op > 1.0f ? op / 100f : op, 0.15f, 1.0f);
+                        InputRouter.SaveConfigNow(cfg);
+                        Main.NewText($"Button Opacity -> {(int)(cfg.VirtualButtonOpacity * 100f)}%", new Color(110, 231, 183));
+                    }
+                    else
+                    {
+                        Main.NewText("Usage: /kbm opacity <0.15..1.0 or 15..100>", new Color(250, 204, 21));
+                    }
+                    break;
+
+                case "slot":
+                    if (cfg != null)
+                    {
+                        int nextSlot = (args.Length >= 2 && int.TryParse(args[1], out int sNum) && sNum >= 1 && sNum <= 3)
+                            ? sNum - 1
+                            : (cfg.ActiveLayoutSlot + 1) % 3;
+                        string slotName = LayoutShareCodec.SwitchSlot(cfg, nextSlot);
+                        InputRouter.SaveConfigNow(cfg);
+                        Main.NewText($"Active Layout Profile -> {slotName}", new Color(56, 189, 248));
+                    }
+                    break;
+
+                case "export":
+                    if (cfg != null)
+                    {
+                        string code = LayoutShareCodec.ExportCode(cfg);
+                        if (LayoutShareCodec.TrySetClipboard(code))
+                            Main.NewText($"Copied layout code ({code.Length} chars) to clipboard!", new Color(110, 231, 183));
+                        else
+                            Main.NewText($"Layout Code: {code}", new Color(56, 189, 248));
+                    }
+                    break;
+
+                case "import":
+                    if (cfg != null)
+                    {
+                        string rawCode = args.Length >= 2 ? string.Join(" ", args, 1, args.Length - 1) : LayoutShareCodec.TryGetClipboard();
+                        if (LayoutShareCodec.TryImportCode(cfg, rawCode, out string msg))
+                        {
+                            InputRouter.SaveConfigNow(cfg);
+                            Main.NewText($"Layout Import OK: {msg}", new Color(110, 231, 183));
+                        }
+                        else
+                        {
+                            Main.NewText($"Layout Import Failed: {msg}", new Color(248, 113, 113));
+                        }
+                    }
+                    break;
+
+                case "radial":
+                    HandleRadialCommand(cfg, args);
+                    break;
+
                 case "probe":
                 case "layers":
                     bool verbose = args.Length >= 2 && args[1].Equals("full", StringComparison.OrdinalIgnoreCase);
@@ -298,7 +384,7 @@ namespace UniversalKbmBridge
 
                 default:
                     int btnCount = cfg?.CustomButtons?.Count ?? 0;
-                    Main.NewText($"Universal KB/M Bridge v0.6.3 | Mode={VirtualKbmEmitter.State.Mode} | CustomBtns={btnCount} | Hide={LauncherOverlaySuppressor.StatusSummary}", new Color(56, 189, 248));
+                    Main.NewText($"Universal KB/M Bridge v0.7.0 | Mode={VirtualKbmEmitter.State.Mode} | CustomBtns={btnCount} | Hide={LauncherOverlaySuppressor.StatusSummary}", new Color(56, 189, 248));
                     Main.NewText("Commands: /kbm [edit|add <Name> <Key> [size] [toggle]|rename <#> <Name>|resize <#|lmb|stick> <0.5-2.2>|bind <#> <Key>|del <#>|list]", new Color(148, 163, 184));
                     break;
             }
@@ -481,6 +567,76 @@ namespace UniversalKbmBridge
             }
 
             return -1;
+        }
+
+        private static void HandleRadialCommand(BridgeConfig cfg, string[] args)
+        {
+            if (cfg == null)
+                return;
+
+            cfg.EnsureCustomButtonsSeeded();
+            string sub = args.Length >= 2 ? args[1].Trim().ToLowerInvariant() : "list";
+
+            if (sub == "add" && args.Length >= 4)
+            {
+                if (cfg.RadialSlices.Count >= 8)
+                {
+                    Main.NewText("Radial Wheel already has the maximum of 8 slices.", new Color(248, 113, 113));
+                    return;
+                }
+                string lbl = InputRouter.SanitizeLabel(args[2]);
+                string bind = args[3].Trim();
+                if (!ProfileManager.TryParseBinding(bind, out _, out _))
+                {
+                    Main.NewText($"Unknown binding '{bind}'.", new Color(248, 113, 113));
+                    return;
+                }
+                string icon = args.Length >= 5 ? args[4].Trim() : "";
+                if (OverlayIcons.TryMatchEmoji(icon, out string mapped)) icon = mapped;
+                cfg.RadialSlices.Add(new RadialSlice(lbl, bind, icon, cfg.RadialSlices.Count % ProfileManager.ButtonPalette.Length));
+                InputRouter.SaveConfigNow(cfg);
+                Main.NewText($"Added Radial Slice #{cfg.RadialSlices.Count}: '{lbl}' -> {bind}", new Color(110, 231, 183));
+                return;
+            }
+
+            if (sub == "set" && args.Length >= 5 && int.TryParse(args[2], out int idx1) && idx1 >= 1 && idx1 <= cfg.RadialSlices.Count)
+            {
+                string lbl = InputRouter.SanitizeLabel(args[3]);
+                string bind = args[4].Trim();
+                if (!ProfileManager.TryParseBinding(bind, out _, out _))
+                {
+                    Main.NewText($"Unknown binding '{bind}'.", new Color(248, 113, 113));
+                    return;
+                }
+                string icon = args.Length >= 6 ? args[5].Trim() : cfg.RadialSlices[idx1 - 1].Icon;
+                if (OverlayIcons.TryMatchEmoji(icon, out string mapped)) icon = mapped;
+                cfg.RadialSlices[idx1 - 1].Label = lbl;
+                cfg.RadialSlices[idx1 - 1].Binding = bind;
+                cfg.RadialSlices[idx1 - 1].Icon = icon;
+                InputRouter.SaveConfigNow(cfg);
+                Main.NewText($"Updated Radial Slice #{idx1}: '{lbl}' -> {bind}", new Color(110, 231, 183));
+                return;
+            }
+
+            if ((sub == "del" || sub == "remove") && args.Length >= 3 && int.TryParse(args[2], out int del1) && del1 >= 1 && del1 <= cfg.RadialSlices.Count)
+            {
+                if (cfg.RadialSlices.Count <= 2)
+                {
+                    Main.NewText("Keep at least 2 radial slices.", new Color(250, 204, 21));
+                    return;
+                }
+                cfg.RadialSlices.RemoveAt(del1 - 1);
+                InputRouter.SaveConfigNow(cfg);
+                Main.NewText($"Removed Radial Slice #{del1}.", new Color(248, 113, 113));
+                return;
+            }
+
+            Main.NewText($"Radial Wheel Slices ({cfg.RadialSlices.Count}/8) — /kbm radial [add|set <#> <Name> <Key> [Icon]|del <#>]:", new Color(56, 189, 248));
+            for (int i = 0; i < cfg.RadialSlices.Count; i++)
+            {
+                RadialSlice s = cfg.RadialSlices[i];
+                Main.NewText($"  #{i + 1}: '{s.Label}' -> {s.Binding} [{s.Icon}]", new Color(203, 213, 225));
+            }
         }
 
         private static void HandleProfileCommand(BridgeConfig cfg, string[] args)
