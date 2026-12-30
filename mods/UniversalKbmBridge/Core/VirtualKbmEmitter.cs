@@ -197,11 +197,11 @@ namespace UniversalKbmBridge.Core
                     MonoModHooks.Add(kbGetState1, new Func<Func<PlayerIndex, KeyboardState>, PlayerIndex, KeyboardState>(Hook_KeyboardGetState1));
 
                 _hooksRegistered = true;
-                logger?.Info("UniversalKbmBridge v0.7.1: Registered latched Mouse & Keyboard virtual emitter hooks.");
+                logger?.Info("UniversalKbmBridge v0.7.2: Registered latched Mouse & Keyboard virtual emitter hooks.");
             }
             catch (Exception ex)
             {
-                logger?.Error($"UniversalKbmBridge v0.7.1: Failed to register emitter hooks: {ex}");
+                logger?.Error($"UniversalKbmBridge v0.7.2: Failed to register emitter hooks: {ex}");
             }
         }
 
