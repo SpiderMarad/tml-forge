@@ -80,4 +80,53 @@ namespace UniversalKbmBridge.Config
             return HashCode.Combine(Label, Binding, Icon ?? "", IsToggle, X, Y, Scale, ColorIndex);
         }
     }
+
+    public class RadialSlice
+    {
+        [DefaultValue("F5")]
+        public string Label = "F5";
+
+        [DefaultValue("F5")]
+        public string Binding = "F5";
+
+        [DefaultValue("Camera")]
+        public string Icon = "Camera";
+
+        [Range(0, 7)]
+        [DefaultValue(0)]
+        public int ColorIndex = 0;
+
+        public RadialSlice()
+        {
+        }
+
+        public RadialSlice(string label, string binding, string icon = "", int colorIndex = 0)
+        {
+            Label = label ?? "ACT";
+            Binding = binding ?? "F5";
+            Icon = icon ?? "";
+            ColorIndex = colorIndex;
+        }
+
+        public override string ToString()
+        {
+            return $"{Label} -> {Binding}";
+        }
+
+        public override bool Equals(object obj)
+        {
+            if (obj is not RadialSlice other)
+                return false;
+
+            return string.Equals(Label, other.Label, StringComparison.Ordinal)
+                && string.Equals(Binding, other.Binding, StringComparison.Ordinal)
+                && string.Equals(Icon ?? "", other.Icon ?? "", StringComparison.Ordinal)
+                && ColorIndex == other.ColorIndex;
+        }
+
+        public override int GetHashCode()
+        {
+            return HashCode.Combine(Label, Binding, Icon ?? "", ColorIndex);
+        }
+    }
 }
