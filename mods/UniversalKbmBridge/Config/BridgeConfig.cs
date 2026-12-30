@@ -24,7 +24,8 @@ namespace UniversalKbmBridge.Config
     {
         Fargo,
         DefaultSvg,
-        Glass
+        Glass,
+        Calamity
     }
 
     public class BridgeConfig : ModConfig
