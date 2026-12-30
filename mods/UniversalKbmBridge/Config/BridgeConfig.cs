@@ -38,6 +38,12 @@ namespace UniversalKbmBridge.Config
         public bool AutoHideOnlyInLockMode;
 
         [DefaultValue(true)]
+        public bool AutoHideBridgeWhenLauncherVisible;
+
+        [DefaultValue(true)]
+        public bool KeepCameraSwipeInHybridMode;
+
+        [DefaultValue(true)]
         public bool ForceKbmInputMode;
 
         [DefaultValue(BridgeProfileMode.Auto)]
@@ -65,7 +71,27 @@ namespace UniversalKbmBridge.Config
         [DefaultValue(false)]
         public bool CoreButtonsMigrated;
 
+        [DefaultValue(false)]
+        public bool RadialSlicesSeeded;
+
         public List<CustomTouchButton> CustomButtons = new List<CustomTouchButton>();
+
+        // --- Customizable Radial Wheel Slices (4-8 hold-and-swipe actions) ---
+        public List<RadialSlice> RadialSlices = new List<RadialSlice>();
+
+        // --- Switchable Layout Profile Slots (P1 / P2 / P3) ---
+        [Range(0, 2)]
+        [DefaultValue(0)]
+        public int ActiveLayoutSlot;
+
+        [DefaultValue("")]
+        public string SavedSlot0;
+
+        [DefaultValue("")]
+        public string SavedSlot1;
+
+        [DefaultValue("")]
+        public string SavedSlot2;
 
         // --- Built-In Left WASD Touch Joystick & INV Button ---
         [DefaultValue(true)]
@@ -164,13 +190,16 @@ namespace UniversalKbmBridge.Config
         // --- Touch Look & Deadzones ---
         [Range(0.05f, 2.0f)]
         [Increment(0.05f)]
-        [DefaultValue(0.45f)]
+        [DefaultValue(0.55f)]
         public float TouchLookSensitivity;
 
         [Range(0.20f, 1.50f)]
         [Increment(0.05f)]
-        [DefaultValue(0.65f)]
+        [DefaultValue(0.70f)]
         public float VerticalSensitivityMultiplier;
+
+        [DefaultValue(true)]
+        public bool EnableLookAcceleration;
 
         [DefaultValue(false)]
         public bool InvertY;
@@ -182,7 +211,7 @@ namespace UniversalKbmBridge.Config
 
         [Range(6, 60)]
         [Increment(1)]
-        [DefaultValue(20)]
+        [DefaultValue(26)]
         public int MaxTurnPixelsPerFrame;
 
         [Range(0.0f, 0.55f)]
@@ -234,6 +263,9 @@ namespace UniversalKbmBridge.Config
 
         [DefaultValue(true)]
         public bool SnapToGrid;
+
+        [DefaultValue(false)]
+        public bool ShowMiniLabelWithIcon;
 
         [Range(0.0f, 1.0f)]
         [Increment(0.05f)]
@@ -402,6 +434,23 @@ namespace UniversalKbmBridge.Config
             else if (!CustomButtonsSeeded)
             {
                 CustomButtonsSeeded = true;
+            }
+
+            if (RadialSlices == null)
+                RadialSlices = new List<RadialSlice>();
+
+            if (!RadialSlicesSeeded)
+            {
+                if (RadialSlices.Count == 0)
+                {
+                    RadialSlices.Add(new RadialSlice("F5", "F5", "Camera", 0));
+                    RadialSlices.Add(new RadialSlice("HOOK", "Hook", "Hook", 5));
+                    RadialSlices.Add(new RadialSlice("MNT", "Mount", "Wings", 3));
+                    RadialSlices.Add(new RadialSlice("HEAL", "Heal", "Potion", 7));
+                    RadialSlices.Add(new RadialSlice("MAP", "M", "Map", 6));
+                    RadialSlices.Add(new RadialSlice("BUFF", "Buff", "Star", 4));
+                }
+                RadialSlicesSeeded = true;
             }
         }
 
