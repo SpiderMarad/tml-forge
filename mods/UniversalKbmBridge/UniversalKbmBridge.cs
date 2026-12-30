@@ -110,7 +110,7 @@ namespace UniversalKbmBridge
         public override CommandType Type => CommandType.Chat;
         public override string Command => "kbm";
         public override string Usage => "/kbm [edit|add|rename|resize|bind|del|list|hud|hide|probe|reset]";
-        public override string Description => "Control Universal KB/M Bridge v0.7.1 (add/rename/resize/bind custom touch buttons, edit studio, auto-hide).";
+        public override string Description => "Control Universal KB/M Bridge v0.7.2 (add/rename/resize/bind custom touch buttons, edit studio, auto-hide).";
 
         public override void Action(CommandCaller caller, string input, string[] args)
         {
@@ -232,6 +232,26 @@ namespace UniversalKbmBridge
                 case "settings":
                 case "pause":
                     LauncherOverlaySuppressor.OpenSettingsPauseMenu();
+                    break;
+
+                case "style":
+                    if (cfg != null)
+                    {
+                        if (args.Length >= 2)
+                        {
+                            string s = args[1].Trim().ToLowerInvariant();
+                            if (s == "fargo") cfg.VisualStyle = BridgeVisualStyle.Fargo;
+                            else if (s == "svg" || s == "default" || s == "defaultsvg") cfg.VisualStyle = BridgeVisualStyle.DefaultSvg;
+                            else if (s == "glass" || s == "frosted") cfg.VisualStyle = BridgeVisualStyle.Glass;
+                            else cfg.VisualStyle = (BridgeVisualStyle)(((int)cfg.VisualStyle + 1) % 3);
+                            InputRouter.SaveConfigNow(cfg);
+                            Main.NewText($"Control Style -> {LauncherSkinLoader.GetStyleDisplayName(cfg.VisualStyle)}", new Color(56, 189, 248));
+                        }
+                        else
+                        {
+                            InputRouter.CycleVisualStyle(cfg);
+                        }
+                    }
                     break;
 
                 case "shape":
@@ -384,7 +404,7 @@ namespace UniversalKbmBridge
 
                 default:
                     int btnCount = cfg?.CustomButtons?.Count ?? 0;
-                    Main.NewText($"Universal KB/M Bridge v0.7.1 | Mode={VirtualKbmEmitter.State.Mode} | CustomBtns={btnCount} | Hide={LauncherOverlaySuppressor.StatusSummary}", new Color(56, 189, 248));
+                    Main.NewText($"Universal KB/M Bridge v0.7.2 | Mode={VirtualKbmEmitter.State.Mode} | CustomBtns={btnCount} | Hide={LauncherOverlaySuppressor.StatusSummary}", new Color(56, 189, 248));
                     Main.NewText("Commands: /kbm [edit|add <Name> <Key> [size] [toggle]|rename <#> <Name>|resize <#|lmb|stick> <0.5-2.2>|bind <#> <Key>|del <#>|list]", new Color(148, 163, 184));
                     break;
             }
