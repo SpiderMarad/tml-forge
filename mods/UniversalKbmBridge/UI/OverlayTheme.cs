@@ -346,6 +346,20 @@ namespace UniversalKbmBridge.UI
             }
         }
 
+        public static void DrawStatusDot(SpriteBatch sb, Texture2D pixel, int x, int y, int size, Color color, bool glow)
+        {
+            if (_circleGlass != null)
+            {
+                if (glow && _circleGlow != null)
+                    sb.Draw(_circleGlow, new Rectangle(x - 4, y - 4, size + 8, size + 8), color * 0.78f);
+                sb.Draw(_circleGlass, new Rectangle(x, y, size, size), color);
+            }
+            else
+            {
+                sb.Draw(pixel, new Rectangle(x, y, size, size), color);
+            }
+        }
+
         public static void DrawCapsulePill(
             SpriteBatch sb,
             Texture2D pixel,
@@ -370,15 +384,13 @@ namespace UniversalKbmBridge.UI
             DrawGlassPanel(sb, pixel, rect, fill, border, corner);
 
             int dotOffset = 0;
-            if (showStatusDot && _circleGlass != null)
+            if (showStatusDot)
             {
                 int dotSize = Math.Max(7, Math.Min(11, rect.Height / 4));
                 int dotX = rect.X + Math.Max(8, rect.Height / 3);
                 int dotY = rect.Y + (rect.Height - dotSize) / 2;
                 Color dotCol = active ? accent : new Color(71, 85, 105);
-                if (active && _circleGlow != null)
-                    sb.Draw(_circleGlow, new Rectangle(dotX - 4, dotY - 4, dotSize + 8, dotSize + 8), accent * 0.75f);
-                sb.Draw(_circleGlass, new Rectangle(dotX, dotY, dotSize, dotSize), dotCol);
+                DrawStatusDot(sb, pixel, dotX, dotY, dotSize, dotCol, active);
                 dotOffset = dotSize / 2 + 4;
             }
 
