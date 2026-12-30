@@ -42,8 +42,11 @@ namespace UniversalKbmBridge.Core
         public static bool QuickDockExpanded;
         public static int SelectedEditTarget = -1;
         public static bool KeyPickerOpen;
+        public static bool IconPickerOpen;
         public static bool RenameModalOpen;
         public static string RenameDraft = "";
+        public static string RenameDraftIcon = "";
+        public static string RenameNotice = "";
 
         // Active alignment snap guide lines while dragging in EDIT mode (-1 = none)
         public static float ActiveSnapGuideX = -1f;
@@ -96,6 +99,7 @@ namespace UniversalKbmBridge.Core
         {
             bool wasOpen = RenameModalOpen;
             RenameModalOpen = false;
+            RenameNotice = "";
             if (wasOpen)
             {
                 PlayerInput.WritingText = false;
@@ -104,11 +108,14 @@ namespace UniversalKbmBridge.Core
             }
         }
 
-        public static void OpenRenameModal(string initialLabel)
+        public static void OpenRenameModal(string initialLabel, string initialIcon = "")
         {
-            RenameDraft = SanitizeLabelPreserveSpaces(initialLabel ?? "");
+            RenameDraft = OverlayIcons.StripUnrenderableChars(initialLabel ?? "", 8);
+            RenameDraftIcon = (initialIcon ?? "").Equals("None", StringComparison.OrdinalIgnoreCase) ? "" : (initialIcon ?? "");
+            RenameNotice = "";
             RenameModalOpen = true;
             KeyPickerOpen = false;
+            IconPickerOpen = false;
             Main.clrInput();
             PlayerInput.WritingText = true;
             LauncherOverlaySuppressor.TryShowNativeKeyboard(openChatFallback: false);
@@ -124,12 +131,29 @@ namespace UniversalKbmBridge.Core
                 PlayerInput.WritingText = true;
                 Main.instance?.HandleIME();
 
-                string updated = Main.GetInputText(RenameDraft ?? string.Empty);
-                if (updated != null)
+                string current = RenameDraft ?? string.Empty;
+                string updated = Main.GetInputText(current);
+                if (updated != null && !string.Equals(updated, current, StringComparison.Ordinal))
                 {
-                    updated = SanitizeLabelPreserveSpaces(updated);
-                    if (updated != RenameDraft)
-                        RenameDraft = updated;
+                    if (OverlayIcons.TryMatchEmoji(updated, out string matchedIcon))
+                    {
+                        RenameDraftIcon = matchedIcon;
+                        RenameDraft = OverlayIcons.StripUnrenderableChars(updated, 8);
+                        RenameNotice = $"Mapped emoji -> {matchedIcon} icon! Tap SAVE or press Enter.";
+                    }
+                    else if (OverlayIcons.ContainsUnrenderableEmoji(updated))
+                    {
+                        RenameDraft = OverlayIcons.StripUnrenderableChars(updated, 8);
+                        RenameNotice = "Terraria's font has no raw emojis — tap ICONS for 18 crisp icons!";
+                    }
+                    else
+                    {
+                        string cleaned = OverlayIcons.StripUnrenderableChars(updated, 8);
+                        if (cleaned.Length > current.Length)
+                            RenameDraftIcon = "";
+                        RenameDraft = cleaned;
+                        RenameNotice = "";
+                    }
                 }
 
                 if (Main.inputTextEnter)
@@ -154,25 +178,24 @@ namespace UniversalKbmBridge.Core
             int cIdx = SelectedCustomIndex;
             if (cfg != null && cIdx >= 0 && cfg.CustomButtons != null && cIdx < cfg.CustomButtons.Count)
             {
-                cfg.CustomButtons[cIdx].Label = SanitizeLabel(RenameDraft);
-                TrySaveConfig(cfg);
-                Main.NewText($"Renamed button #{cIdx + 1} to '{cfg.CustomButtons[cIdx].Label}'", new Color(110, 231, 183));
+                CustomTouchButton btn = cfg.CustomButtons[cIdx];
+                if (!string.IsNullOrEmpty(RenameDraftIcon))
+                {
+                    btn.Icon = RenameDraftIcon;
+                    if (!string.IsNullOrWhiteSpace(RenameDraft))
+                        btn.Label = SanitizeLabel(RenameDraft);
+                    TrySaveConfig(cfg);
+                    Main.NewText($"Updated button #{cIdx + 1} -> {btn.Icon} icon.", new Color(110, 231, 183));
+                }
+                else
+                {
+                    btn.Label = SanitizeLabel(RenameDraft);
+                    btn.Icon = "None";
+                    TrySaveConfig(cfg);
+                    Main.NewText($"Renamed button #{cIdx + 1} to '{btn.Label}'", new Color(110, 231, 183));
+                }
             }
             CloseRenameModal();
-        }
-
-        private static string SanitizeLabelPreserveSpaces(string raw)
-        {
-            if (string.IsNullOrEmpty(raw))
-                return string.Empty;
-            var sb = new StringBuilder(8);
-            for (int i = 0; i < raw.Length && sb.Length < 8; i++)
-            {
-                char ch = raw[i];
-                if (ch >= 32 && ch != 127)
-                    sb.Append(ch);
-            }
-            return sb.ToString();
         }
 
         public static void Reset()
@@ -182,7 +205,10 @@ namespace UniversalKbmBridge.Core
             QuickDockExpanded = false;
             SelectedEditTarget = -1;
             KeyPickerOpen = false;
+            IconPickerOpen = false;
             RenameDraft = "";
+            RenameDraftIcon = "";
+            RenameNotice = "";
             CrouchToggleLatched = false;
             _toggledCustomIndices.Clear();
             ActiveSnapGuideX = -1f;
@@ -219,6 +245,7 @@ namespace UniversalKbmBridge.Core
             CloseRenameModal();
             LayoutEditMode = enabled;
             KeyPickerOpen = false;
+            IconPickerOpen = false;
             ActiveSnapGuideX = -1f;
             ActiveSnapGuideY = -1f;
             _draggingTarget = -1;
@@ -285,6 +312,7 @@ namespace UniversalKbmBridge.Core
             cfg.CustomButtons.RemoveAt(index);
             _toggledCustomIndices.Clear();
             KeyPickerOpen = false;
+            IconPickerOpen = false;
             CloseRenameModal();
 
             if (cfg.CustomButtons.Count == 0)
@@ -436,7 +464,7 @@ namespace UniversalKbmBridge.Core
                 HandleLayoutEditDrag(snap, cfg, now);
                 output.Mode = snap.LockLatched ? BridgeMode.RelativeLock : BridgeMode.Passthrough;
                 output.EditModeFreeze = true;
-                output.ActiveRolesSummary = KeyPickerOpen ? "EDIT-KEYPICKER" : (RenameModalOpen ? "EDIT-RENAME" : "EDIT-STUDIO");
+                output.ActiveRolesSummary = KeyPickerOpen ? "EDIT-KEYPICKER" : (IconPickerOpen ? "EDIT-ICONPICKER" : (RenameModalOpen ? "EDIT-RENAME" : "EDIT-STUDIO"));
                 return output;
             }
 
@@ -1360,7 +1388,7 @@ namespace UniversalKbmBridge.Core
                     if (tf.IsPressed && HandleEditPress(tf.NormX, tf.NormY, aspect, cfg, now, tf.Id))
                         return;
                 }
-                else if (_draggingTarget >= 0 && tf.Id == _draggingFingerId && !KeyPickerOpen && !RenameModalOpen)
+                else if (_draggingTarget >= 0 && tf.Id == _draggingFingerId && !KeyPickerOpen && !IconPickerOpen && !RenameModalOpen)
                 {
                     if (!_dragMovedSignificantly)
                     {
@@ -1386,7 +1414,7 @@ namespace UniversalKbmBridge.Core
                 {
                     HandleEditPress(nx, ny, aspect, cfg, now, -99);
                 }
-                else if (_draggingTarget >= 0 && !KeyPickerOpen && !RenameModalOpen)
+                else if (_draggingTarget >= 0 && !KeyPickerOpen && !IconPickerOpen && !RenameModalOpen)
                 {
                     if (!_dragMovedSignificantly)
                     {
@@ -1408,14 +1436,21 @@ namespace UniversalKbmBridge.Core
 
         private static bool HandleEditPress(float nx, float ny, float aspect, BridgeConfig cfg, long now, int fingerId)
         {
-            // 1. On-screen Rename Keyboard modal has top priority
+            // 1. Compact Android Rename bar has top priority
             if (RenameModalOpen)
             {
                 TryHandleRenameTap(nx, ny, cfg, now);
                 return true;
             }
 
-            // 2. On-screen Key Picker modal has second priority
+            // 2. Visual Icon Picker modal
+            if (IconPickerOpen)
+            {
+                TryHandleIconPickerTap(nx, ny, cfg, now);
+                return true;
+            }
+
+            // 3. Key Picker modal
             if (KeyPickerOpen)
             {
                 TryHandleKeyPickerTap(nx, ny, cfg, now);
@@ -1488,6 +1523,13 @@ namespace UniversalKbmBridge.Core
             if (_lastEditUiTapTicks > 0 && ((now - _lastEditUiTapTicks) * 1000.0 / Stopwatch.Frequency) < 160.0)
                 return true;
 
+            if (EditStudioLayout.GetToolbarResetRect().Contains(nx, ny))
+            {
+                _lastEditUiTapTicks = now;
+                ExecuteToolbarAction("RST", cfg);
+                return true;
+            }
+
             for (int i = 0; i < EditStudioLayout.ToolbarSlotCount; i++)
             {
                 if (!EditStudioLayout.GetToolbarButtonRect(i).Contains(nx, ny))
@@ -1529,6 +1571,7 @@ namespace UniversalKbmBridge.Core
                     if (selCustom != null)
                     {
                         KeyPickerOpen = true;
+                        IconPickerOpen = false;
                         CloseRenameModal();
                     }
                     else if (SelectedEditTarget == 9)
@@ -1552,11 +1595,24 @@ namespace UniversalKbmBridge.Core
                 case "NAME":
                     if (selCustom != null)
                     {
-                        OpenRenameModal(selCustom.Label ?? "");
+                        OpenRenameModal(selCustom.Label ?? "", selCustom.Icon ?? "");
                     }
                     else
                     {
                         Main.NewText("Select any button to rename it.", new Color(250, 204, 21));
+                    }
+                    break;
+
+                case "ICON":
+                    if (selCustom != null)
+                    {
+                        IconPickerOpen = true;
+                        KeyPickerOpen = false;
+                        CloseRenameModal();
+                    }
+                    else
+                    {
+                        Main.NewText("Select any button to pick a crisp icon.", new Color(250, 204, 21));
                     }
                     break;
 
@@ -1609,7 +1665,7 @@ namespace UniversalKbmBridge.Core
                     {
                         _lastResetConfirmTicks = 0;
                         ResetButtonPositions(cfg);
-                        Main.NewText("Universal KB/M Bridge: Layout reset to v0.6.2 defaults.", new Color(110, 231, 183));
+                        Main.NewText("Universal KB/M Bridge: Layout reset to v0.6.3 defaults.", new Color(110, 231, 183));
                     }
                     else
                     {
@@ -1691,6 +1747,44 @@ namespace UniversalKbmBridge.Core
             }
         }
 
+        private static void TryHandleIconPickerTap(float nx, float ny, BridgeConfig cfg, long now)
+        {
+            if (_lastEditUiTapTicks > 0 && ((now - _lastEditUiTapTicks) * 1000.0 / Stopwatch.Frequency) < 150.0)
+                return;
+
+            _lastEditUiTapTicks = now;
+
+            if (EditStudioLayout.GetIconPickerCloseRect().Contains(nx, ny) || !EditStudioLayout.GetIconPickerPanelRect().Contains(nx, ny))
+            {
+                IconPickerOpen = false;
+                return;
+            }
+
+            int cIdx = SelectedCustomIndex;
+            if (cIdx < 0 || cfg.CustomButtons == null || cIdx >= cfg.CustomButtons.Count)
+            {
+                IconPickerOpen = false;
+                return;
+            }
+
+            string[] choices = OverlayIcons.PickerOrder;
+            for (int i = 0; i < choices.Length; i++)
+            {
+                if (!EditStudioLayout.GetIconPickerCellRect(i).Contains(nx, ny))
+                    continue;
+
+                CustomTouchButton btn = cfg.CustomButtons[cIdx];
+                string chosen = choices[i];
+                btn.Icon = chosen;
+                TrySaveConfig(cfg);
+                IconPickerOpen = false;
+                Main.NewText(chosen == "None"
+                    ? $"Button '{btn.Label}' set to text label."
+                    : $"Button '{btn.Label}' icon -> {chosen}", new Color(110, 231, 183));
+                return;
+            }
+        }
+
         private static void TryHandleRenameTap(float nx, float ny, BridgeConfig cfg, long now)
         {
             if (_lastEditUiTapTicks > 0 && ((now - _lastEditUiTapTicks) * 1000.0 / Stopwatch.Frequency) < 130.0)
@@ -1698,7 +1792,7 @@ namespace UniversalKbmBridge.Core
 
             _lastEditUiTapTicks = now;
 
-            if (EditStudioLayout.GetRenameCancelRect().Contains(nx, ny) || !EditStudioLayout.GetRenamePanelRect().Contains(nx, ny))
+            if (EditStudioLayout.GetRenameCancelRect().Contains(nx, ny))
             {
                 CloseRenameModal();
                 return;
@@ -1710,43 +1804,36 @@ namespace UniversalKbmBridge.Core
                 return;
             }
 
-            if (EditStudioLayout.GetRenameNativeKbRect().Contains(nx, ny) || EditStudioLayout.GetRenamePreviewRect().Contains(nx, ny))
+            if (EditStudioLayout.GetRenameClearRect().Contains(nx, ny))
+            {
+                RenameDraft = "";
+                RenameDraftIcon = "";
+                RenameNotice = "";
+                Main.clrInput();
+                PlayerInput.WritingText = true;
+                LauncherOverlaySuppressor.TryShowNativeKeyboard(openChatFallback: false);
+                return;
+            }
+
+            if (EditStudioLayout.GetRenameIconRect().Contains(nx, ny))
+            {
+                CloseRenameModal();
+                IconPickerOpen = true;
+                return;
+            }
+
+            if (EditStudioLayout.GetRenamePreviewRect().Contains(nx, ny))
             {
                 PlayerInput.WritingText = true;
                 LauncherOverlaySuppressor.TryShowNativeKeyboard(openChatFallback: false);
                 return;
             }
 
-            if (EditStudioLayout.GetRenameSpaceRect().Contains(nx, ny))
+            // Tapping outside the top rename bar while Android keyboard is open shouldn't accidentally dismiss
+            // when typing on Android keyboard, so only close if user taps above/left/right edges of the bar
+            if (ny < 0.45f && !EditStudioLayout.GetRenamePanelRect().Contains(nx, ny))
             {
-                if (RenameDraft.Length < 8)
-                    RenameDraft += " ";
-                return;
-            }
-
-            for (int r = 0; r < 4; r++)
-            {
-                for (int c = 0; c < 10; c++)
-                {
-                    if (!EditStudioLayout.GetRenameKeyRect(r, c).Contains(nx, ny))
-                        continue;
-
-                    string k = EditStudioLayout.GetRenameKeyLabel(r, c);
-                    if (k == "BKSP")
-                    {
-                        if (RenameDraft.Length > 0)
-                            RenameDraft = RenameDraft.Substring(0, RenameDraft.Length - 1);
-                    }
-                    else if (k == "CLR")
-                    {
-                        RenameDraft = "";
-                    }
-                    else if (RenameDraft.Length < 8)
-                    {
-                        RenameDraft += k;
-                    }
-                    return;
-                }
+                CloseRenameModal();
             }
         }
 
