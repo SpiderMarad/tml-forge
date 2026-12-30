@@ -6,52 +6,62 @@ namespace UniversalKbmBridge.UI
     public static class EditStudioLayout
     {
         // Shared normalized layout geometry so drawing and touch hit-testing match 1:1 on every screen size.
-        public const int ToolbarCols = 6;
+        public const int ToolbarCols = 7;
         public const int ToolbarRows = 2;
-        public const int ToolbarSlotCount = 12;
+        public const int ToolbarSlotCount = 14;
         public static readonly string[] ToolbarActionIds = new[]
         {
-            "ADD", "SZ-", "SZ+", "KEY", "NAME", "ICON",
-            "MODE", "CLR", "SHP", "SNAP", "DEL", "DONE"
+            "ADD", "SZ-", "SZ+", "KEY", "NAME", "ICON", "LBL",
+            "MODE", "CLR", "SHP", "OP-", "OP+", "DEL", "DONE"
+        };
+
+        public const int HeaderPillCount = 5;
+        public static readonly string[] HeaderPillIds = new[]
+        {
+            "SLOT", "SNAP", "COPY", "PASTE", "RST"
         };
 
         public const int KeyPickerCols = 10;
-        public const int KeyPickerRows = 5;
+        public const int KeyPickerRows = 6;
 
         public const int IconPickerCols = 6;
-        public const int IconPickerRows = 4;
+        public const int IconPickerRows = 5;
 
         public static NormRect GetToolbarPanelRect()
         {
-            return new NormRect(0.13f, 0.115f, 0.74f, 0.205f);
+            return new NormRect(0.10f, 0.112f, 0.80f, 0.212f);
         }
 
-        public static NormRect GetToolbarResetRect()
+        public static NormRect GetHeaderPillRect(int index)
         {
-            return new NormRect(0.775f, 0.125f, 0.082f, 0.044f);
+            const float startX = 0.538f;
+            const float totalW = 0.348f;
+            const float gap = 0.007f;
+            float w = (totalW - gap * (HeaderPillCount - 1)) / HeaderPillCount;
+            return new NormRect(startX + index * (w + gap), 0.123f, w, 0.045f);
         }
 
         public static NormRect GetToolbarButtonRect(int slotIndex)
         {
             int row = slotIndex / ToolbarCols;
             int col = slotIndex % ToolbarCols;
-            const float startX = 0.145f;
-            const float totalW = 0.710f;
-            const float gapX = 0.008f;
+            const float startX = 0.114f;
+            const float totalW = 0.772f;
+            const float gapX = 0.007f;
             float btnW = (totalW - gapX * (ToolbarCols - 1)) / ToolbarCols;
             float x = startX + col * (btnW + gapX);
-            float y = row == 0 ? 0.180f : 0.248f;
+            float y = row == 0 ? 0.181f : 0.250f;
             return new NormRect(x, y, btnW, 0.058f);
         }
 
         public static NormRect GetKeyPickerPanelRect()
         {
-            return new NormRect(0.08f, 0.332f, 0.84f, 0.560f);
+            return new NormRect(0.08f, 0.334f, 0.84f, 0.580f);
         }
 
         public static NormRect GetKeyPickerCloseRect()
         {
-            return new NormRect(0.825f, 0.344f, 0.080f, 0.050f);
+            return new NormRect(0.825f, 0.346f, 0.080f, 0.048f);
         }
 
         public static NormRect GetKeyPickerCellRect(int index)
@@ -59,11 +69,11 @@ namespace UniversalKbmBridge.UI
             int row = index / KeyPickerCols;
             int col = index % KeyPickerCols;
             const float startX = 0.095f;
-            const float startY = 0.408f;
+            const float startY = 0.406f;
             const float totalW = 0.810f;
-            const float totalH = 0.466f;
+            const float totalH = 0.492f;
             const float gapX = 0.007f;
-            const float gapY = 0.011f;
+            const float gapY = 0.010f;
             float cellW = (totalW - gapX * (KeyPickerCols - 1)) / KeyPickerCols;
             float cellH = (totalH - gapY * (KeyPickerRows - 1)) / KeyPickerRows;
             return new NormRect(startX + col * (cellW + gapX), startY + row * (cellH + gapY), cellW, cellH);
@@ -71,30 +81,30 @@ namespace UniversalKbmBridge.UI
 
         public static NormRect GetIconPickerPanelRect()
         {
-            return new NormRect(0.12f, 0.332f, 0.76f, 0.555f);
+            return new NormRect(0.11f, 0.334f, 0.78f, 0.585f);
         }
 
         public static NormRect GetIconPickerCloseRect()
         {
-            return new NormRect(0.785f, 0.344f, 0.080f, 0.050f);
+            return new NormRect(0.795f, 0.346f, 0.080f, 0.048f);
         }
 
         public static NormRect GetIconPickerCellRect(int index)
         {
             int row = index / IconPickerCols;
             int col = index % IconPickerCols;
-            const float startX = 0.140f;
-            const float startY = 0.408f;
-            const float totalW = 0.720f;
-            const float totalH = 0.456f;
-            const float gapX = 0.012f;
-            const float gapY = 0.016f;
+            const float startX = 0.128f;
+            const float startY = 0.406f;
+            const float totalW = 0.744f;
+            const float totalH = 0.498f;
+            const float gapX = 0.010f;
+            const float gapY = 0.012f;
             float cellW = (totalW - gapX * (IconPickerCols - 1)) / IconPickerCols;
             float cellH = (totalH - gapY * (IconPickerRows - 1)) / IconPickerRows;
             return new NormRect(startX + col * (cellW + gapX), startY + row * (cellH + gapY), cellW, cellH);
         }
 
-        // Sleek, compact top-only Rename bar (leaves entire bottom 75% completely clear for Android keyboard!)
+        // Compact top-only Android Rename bar
         public static NormRect GetRenamePanelRect()
         {
             return new NormRect(0.14f, 0.050f, 0.72f, 0.235f);
@@ -123,6 +133,45 @@ namespace UniversalKbmBridge.UI
         public static NormRect GetRenameOkRect()
         {
             return new NormRect(0.635f, 0.205f, 0.205f, 0.066f);
+        }
+
+        // Live Sensitivity Mini-Panel (toggled from Quick Dock -> SENS)
+        public static NormRect GetSensPanelRect(float dockX, float dockY)
+        {
+            const float w = 0.36f;
+            const float h = 0.345f;
+            float x = Math.Clamp(dockX - w * 0.5f, 0.06f, 0.94f - w);
+            float y = dockY > 0.52f ? Math.Max(0.05f, dockY - h - 0.095f) : Math.Min(0.60f, dockY + 0.115f);
+            return new NormRect(x, y, w, h);
+        }
+
+        public static NormRect GetSensCloseRect(NormRect panel)
+        {
+            return new NormRect(panel.X + panel.W - 0.052f, panel.Y + 0.012f, 0.042f, 0.044f);
+        }
+
+        public static NormRect GetSensRowMinusRect(NormRect panel, int row)
+        {
+            float y = panel.Y + 0.068f + row * 0.066f;
+            return new NormRect(panel.X + panel.W - 0.155f, y, 0.046f, 0.052f);
+        }
+
+        public static NormRect GetSensRowPlusRect(NormRect panel, int row)
+        {
+            float y = panel.Y + 0.068f + row * 0.066f;
+            return new NormRect(panel.X + panel.W - 0.056f, y, 0.046f, 0.052f);
+        }
+
+        public static NormRect GetSensAccelRect(NormRect panel)
+        {
+            return new NormRect(panel.X + 0.014f, panel.Y + 0.272f, (panel.W - 0.038f) * 0.54f, 0.056f);
+        }
+
+        public static NormRect GetSensInvertYRect(NormRect panel)
+        {
+            float w1 = (panel.W - 0.038f) * 0.54f;
+            float w2 = (panel.W - 0.038f) - w1;
+            return new NormRect(panel.X + 0.024f + w1, panel.Y + 0.272f, w2, 0.056f);
         }
     }
 }
