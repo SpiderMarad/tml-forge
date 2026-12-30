@@ -51,7 +51,7 @@ namespace UniversalKbmBridge.Core
             "B", "H", "J", "M", "K", "Tab", "LeftShift", "LeftControl", "LeftAlt", "Space",
             "1", "2", "3", "4", "5", "6", "7", "8", "9", "0",
             "F1", "F2", "F3", "F4", "F5", "Esc", "LMB", "RMB", "MMB", "WheelUp",
-            "WheelDown", "Jump", "Inventory", "Hook", "Mount", "Heal", "Mana", "Buff", "Smart", "Keyboard"
+            "WheelDown", "Jump", "Inventory", "Hook", "Mount", "Heal", "Mana", "Buff", "Settings", "Keyboard"
         };
 
         public static Color GetAccentColor(int colorIndex)
