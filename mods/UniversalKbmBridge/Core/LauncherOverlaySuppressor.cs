@@ -56,6 +56,7 @@ namespace UniversalKbmBridge.Core
         private static MethodInfo _mtiSetKbmActiveMethod;
         private static PropertyInfo _mmsDrawingEditorHudProp;
         private static MethodInfo _mtisShowKeyboardMethod;
+        private static MethodInfo _mtisStopKeyboardMethod;
 
         // Live MobileJoystickConfig.Instance handles (immune to JIT inlining)
         private static PropertyInfo _mjcInstanceProp;
@@ -109,33 +110,39 @@ namespace UniversalKbmBridge.Core
             _bypassTouchHook = false;
         }
 
-        public static bool TryShowNativeKeyboard()
+        private static void EnsureNativeKeyboardMethods()
         {
-            if (_mtisShowKeyboardMethod == null)
+            if (_mtisShowKeyboardMethod != null)
+                return;
+
+            try
             {
-                try
+                const BindingFlags anyStatic = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+                Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
+                for (int i = 0; i < loaded.Length; i++)
                 {
-                    const BindingFlags anyStatic = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
-                    Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
-                    for (int i = 0; i < loaded.Length; i++)
+                    string asmName = loaded[i].GetName().Name ?? string.Empty;
+                    if (!IsLauncherAssembly(asmName))
+                        continue;
+                    Type mtisType = loaded[i].GetType("MobileJoystick.MobileTextInputSystem");
+                    if (mtisType != null)
                     {
-                        string asmName = loaded[i].GetName().Name ?? string.Empty;
-                        if (!IsLauncherAssembly(asmName))
-                            continue;
-                        Type mtisType = loaded[i].GetType("MobileJoystick.MobileTextInputSystem");
-                        if (mtisType != null)
-                        {
-                            _mtisShowKeyboardMethod = mtisType.GetMethod("ShowKeyboard", anyStatic, null, Type.EmptyTypes, null);
-                            if (_mtisShowKeyboardMethod != null)
-                                break;
-                        }
+                        _mtisShowKeyboardMethod = mtisType.GetMethod("ShowKeyboard", anyStatic, null, Type.EmptyTypes, null);
+                        _mtisStopKeyboardMethod = mtisType.GetMethod("Stop", anyStatic, null, Type.EmptyTypes, null);
+                        if (_mtisShowKeyboardMethod != null)
+                            break;
                     }
                 }
-                catch
-                {
-                    // Ignore late probe error
-                }
             }
+            catch
+            {
+                // Ignore late probe error
+            }
+        }
+
+        public static bool TryShowNativeKeyboard(bool openChatFallback = true)
+        {
+            EnsureNativeKeyboardMethods();
 
             if (_mtisShowKeyboardMethod != null)
             {
@@ -150,21 +157,39 @@ namespace UniversalKbmBridge.Core
                 }
             }
 
-            // Desktop fallback when native Android launcher keyboard is not present
-            try
+            if (openChatFallback)
             {
-                if (!Main.gameMenu && !Main.ingameOptionsWindow && !Main.drawingPlayerChat)
+                try
                 {
-                    Main.OpenPlayerChat();
-                    return true;
+                    if (!Main.gameMenu && !Main.ingameOptionsWindow && !Main.drawingPlayerChat)
+                    {
+                        Main.OpenPlayerChat();
+                        return true;
+                    }
                 }
-            }
-            catch
-            {
-                // Ignore fallback failure
+                catch
+                {
+                    // Ignore fallback failure
+                }
             }
 
             return false;
+        }
+
+        public static void TryHideNativeKeyboard()
+        {
+            EnsureNativeKeyboardMethods();
+            if (_mtisStopKeyboardMethod != null)
+            {
+                try
+                {
+                    _mtisStopKeyboardMethod.Invoke(null, null);
+                }
+                catch
+                {
+                    // Ignore runtime hide error
+                }
+            }
         }
 
         public static void OpenSettingsPauseMenu()
@@ -228,6 +253,7 @@ namespace UniversalKbmBridge.Core
             _mtiSetKbmActiveMethod = null;
             _mmsDrawingEditorHudProp = null;
             _mtisShowKeyboardMethod = null;
+            _mtisStopKeyboardMethod = null;
             _mjcInstanceProp = null;
             _mjcUseMobileInvProp = null;
             _mjcUseMobileMapProp = null;
@@ -262,11 +288,11 @@ namespace UniversalKbmBridge.Core
                     }
                 }
 
-                logger?.Info($"UniversalKbmBridge v0.6.1: LauncherOverlaySuppressor DirectML={_directLauncherKbmHooked}, TouchPanelHook={_touchPanelHooked}, scanned {_launcherAssemblies.Count} launcher asm(s), hooked {_hookedTargets.Count} target(s).");
+                logger?.Info($"UniversalKbmBridge v0.6.2: LauncherOverlaySuppressor DirectML={_directLauncherKbmHooked}, TouchPanelHook={_touchPanelHooked}, scanned {_launcherAssemblies.Count} launcher asm(s), hooked {_hookedTargets.Count} target(s).");
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.6.1: LauncherOverlaySuppressor load warning: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.6.2: LauncherOverlaySuppressor load warning: {ex.Message}");
             }
         }
 
@@ -373,7 +399,7 @@ namespace UniversalKbmBridge.Core
 
         public static void PrintProbeReport(bool verbose = false)
         {
-            Main.NewText($"[KBM Probe v0.6.1] Suppress={StatusSummary} | NativeKB={(CanShowNativeKeyboard ? "OK" : "n/a")}", new Color(56, 189, 248));
+            Main.NewText($"[KBM Probe v0.6.2] Suppress={StatusSummary} | NativeKB={(CanShowNativeKeyboard ? "OK" : "n/a")}", new Color(56, 189, 248));
             Main.NewText($"  Launcher Asms ({_launcherAssemblies.Count}): {(_launcherAssemblies.Count > 0 ? string.Join(", ", _launcherAssemblies) : "none matched")}", new Color(203, 213, 225));
             Main.NewText($"  Matched Layers ({_matchedLayers.Count}): {(_matchedLayers.Count > 0 ? string.Join(", ", _matchedLayers) : "none")}", new Color(110, 231, 183));
             Main.NewText($"  Hooked Targets ({_hookedTargets.Count}): {(_hookedTargets.Count > 0 ? string.Join(", ", _hookedTargets) : "none")}", new Color(250, 204, 21));
@@ -537,7 +563,10 @@ namespace UniversalKbmBridge.Core
                 // 0b. Cache MobileTextInputSystem.ShowKeyboard() for dedicated native/floating keyboard button
                 Type mtisType = asm.GetType("MobileJoystick.MobileTextInputSystem");
                 if (mtisType != null)
+                {
                     _mtisShowKeyboardMethod = mtisType.GetMethod("ShowKeyboard", anyStatic, null, Type.EmptyTypes, null);
+                    _mtisStopKeyboardMethod = mtisType.GetMethod("Stop", anyStatic, null, Type.EmptyTypes, null);
+                }
 
                 // 0c. Cache live MobileJoystickConfig.Instance properties (100% immune to JIT inlining)
                 CacheMobileConfigMembers(asm);
@@ -788,7 +817,7 @@ namespace UniversalKbmBridge.Core
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.6.1: MobileLauncher.Gameplay targeted hook warning: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.6.2: MobileLauncher.Gameplay targeted hook warning: {ex.Message}");
             }
         }
 
@@ -914,7 +943,7 @@ namespace UniversalKbmBridge.Core
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.6.1: TouchPanel.GetState hook skipped: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.6.2: TouchPanel.GetState hook skipped: {ex.Message}");
                 return false;
             }
         }
