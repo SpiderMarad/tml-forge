@@ -14,6 +14,7 @@ namespace UniversalKbmBridge.UI
     {
         public static void Unload()
         {
+            LauncherSkinLoader.Unload();
             OverlayTheme.Unload();
             OverlayIcons.Unload();
         }
@@ -73,24 +74,24 @@ namespace UniversalKbmBridge.UI
                             {
                                 int r = ScaledRadius(uiBaseR * 0.88f, b.Scale);
                                 string lbl = SafeLabel(b.Label, b.Binding, "INV");
-                                Texture2D iconTex = OverlayIcons.ResolveForButton(b.Icon, b.Label, kind);
-                                DrawTouchButton(sb, pixel, font, b.X, b.Y, r, lbl, "CLOSE", true, false, false, false, new Color(56, 189, 248), uiOp, roundUi, iconTex);
+                                Texture2D iconTex = ResolveStyleButtonIcon(cfg.VisualStyle, b, kind, out bool isNativeGlyph);
+                                DrawTouchButton(sb, pixel, font, cfg.VisualStyle, b.ColorIndex, b.X, b.Y, r, lbl, "CLOSE", true, false, false, false, new Color(56, 189, 248), uiOp, roundUi, iconTex, isNativeGlyph);
                             }
                             else if (kind == SpecialBindingKind.OpenSettings && inInv)
                             {
                                 int r = ScaledRadius(uiBaseR * 0.88f, b.Scale);
                                 string lbl = SafeLabel(b.Label, b.Binding, "SET");
                                 Color acc = ProfileManager.GetAccentColor(b.ColorIndex);
-                                Texture2D iconTex = OverlayIcons.ResolveForButton(b.Icon, b.Label, kind);
-                                DrawTouchButton(sb, pixel, font, b.X, b.Y, r, lbl, null, st.IsCustomActive(i) || st.BtnSettingsActive, false, false, false, acc, uiOp, roundUi, iconTex);
+                                Texture2D iconTex = ResolveStyleButtonIcon(cfg.VisualStyle, b, kind, out bool isNativeGlyph);
+                                DrawTouchButton(sb, pixel, font, cfg.VisualStyle, b.ColorIndex, b.X, b.Y, r, lbl, null, st.IsCustomActive(i) || st.BtnSettingsActive, false, false, false, acc, uiOp, roundUi, iconTex, isNativeGlyph);
                             }
                             else if (kind == SpecialBindingKind.ShowKeyboard && (inInv || inText))
                             {
                                 int r = ScaledRadius(uiBaseR * 0.88f, b.Scale);
                                 string lbl = SafeLabel(b.Label, b.Binding, "KB");
                                 Color acc = ProfileManager.GetAccentColor(b.ColorIndex);
-                                Texture2D iconTex = OverlayIcons.ResolveForButton(b.Icon, b.Label, kind);
-                                DrawTouchButton(sb, pixel, font, b.X, b.Y, r, lbl, null, st.IsCustomActive(i) || st.BtnKeyboardActive, false, false, false, acc, uiOp, roundUi, iconTex);
+                                Texture2D iconTex = ResolveStyleButtonIcon(cfg.VisualStyle, b, kind, out bool isNativeGlyph);
+                                DrawTouchButton(sb, pixel, font, cfg.VisualStyle, b.ColorIndex, b.X, b.Y, r, lbl, null, st.IsCustomActive(i) || st.BtnKeyboardActive, false, false, false, acc, uiOp, roundUi, iconTex, isNativeGlyph);
                             }
                         }
                     }
@@ -139,12 +140,12 @@ namespace UniversalKbmBridge.UI
                         Color accent = ProfileManager.GetAccentColor(b.ColorIndex);
 
                         ProfileManager.TryParseBinding(b.Binding, out SpecialBindingKind kind, out _);
-                        Texture2D iconTex = OverlayIcons.ResolveForButton(b.Icon, b.Label, kind);
+                        Texture2D iconTex = ResolveStyleButtonIcon(cfg.VisualStyle, b, kind, out bool isNativeGlyph);
                         string sub = edit
                             ? ProfileManager.ShortLabelForBinding(b.Binding)
                             : ((iconTex != null && cfg.ShowMiniLabelWithIcon) ? lbl : null);
 
-                        DrawTouchButton(sb, pixel, font, b.X, b.Y, r, lbl, sub, active, latched, selected, edit, accent, opacity, round, iconTex);
+                        DrawTouchButton(sb, pixel, font, cfg.VisualStyle, b.ColorIndex, b.X, b.Y, r, lbl, sub, active, latched, selected, edit, accent, opacity, round, iconTex, isNativeGlyph);
                     }
                 }
             }
@@ -174,6 +175,25 @@ namespace UniversalKbmBridge.UI
             return true;
         }
 
+        private static Texture2D ResolveStyleButtonIcon(BridgeVisualStyle style, CustomTouchButton b, SpecialBindingKind kind, out bool isNativeGlyph)
+        {
+            isNativeGlyph = false;
+            if (b == null)
+                return null;
+
+            if (style != BridgeVisualStyle.Glass)
+            {
+                Texture2D native = LauncherSkinLoader.GetNativeActionGlyph(style, kind, b.Binding, b.Icon);
+                if (native != null)
+                {
+                    isNativeGlyph = true;
+                    return native;
+                }
+            }
+
+            return OverlayIcons.ResolveForButton(b.Icon, b.Label, kind);
+        }
+
         private static int ScaledRadius(float baseRadius, float scale)
         {
             return Math.Max(18, (int)(baseRadius * Math.Clamp(scale, 0.50f, 2.20f)));
@@ -187,7 +207,7 @@ namespace UniversalKbmBridge.UI
 
             OverlayTheme.DrawGlassPanel(sb, pixel, panel, new Color(9, 15, 29) * 0.94f, new Color(250, 204, 21) * 0.85f, 16);
 
-            // Top-right 5 utility pills: P1/P2/P3 | SNAP | COPY | PASTE | RST
+            // Top-right 6 utility pills: STYLE (FARGO/SVG/GLASS) | P1..P3 | SNAP | COPY | PASTE | RST
             Rectangle firstHdr = EditStudioLayout.GetHeaderPillRect(0).ToScreenRect(sw, sh);
             for (int h = 0; h < EditStudioLayout.HeaderPillCount; h++)
             {
@@ -195,20 +215,22 @@ namespace UniversalKbmBridge.UI
                 Rectangle hr = EditStudioLayout.GetHeaderPillRect(h).ToScreenRect(sw, sh);
                 string hLabel = hid switch
                 {
+                    "STYLE" => LauncherSkinLoader.GetStyleShortName(cfg.VisualStyle),
                     "SLOT" => LayoutShareCodec.GetSlotShortTag(cfg.ActiveLayoutSlot),
                     "SNAP" => cfg.SnapToGrid ? "SNAP" : "FREE",
                     _ => hid
                 };
                 Color hAcc = hid switch
                 {
+                    "STYLE" => cfg.VisualStyle == BridgeVisualStyle.Fargo ? LauncherSkinLoader.FargoAccent : (cfg.VisualStyle == BridgeVisualStyle.DefaultSvg ? LauncherSkinLoader.SvgHighlight : new Color(56, 189, 248)),
                     "SLOT" => new Color(56, 189, 248),
                     "SNAP" => cfg.SnapToGrid ? new Color(52, 211, 153) : new Color(148, 163, 184),
                     "COPY" => new Color(250, 204, 21),
                     "PASTE" => new Color(168, 85, 247),
                     _ => new Color(251, 146, 60)
                 };
-                bool hActive = (hid == "SLOT") || (hid == "SNAP" && cfg.SnapToGrid);
-                OverlayTheme.DrawCapsulePill(sb, pixel, font, hr, hLabel, hActive, hAcc, 0.92f, 0.66f);
+                bool hActive = (hid == "STYLE") || (hid == "SLOT") || (hid == "SNAP" && cfg.SnapToGrid);
+                OverlayTheme.DrawCapsulePill(sb, pixel, font, hr, hLabel, hActive, hAcc, 0.92f, 0.64f);
             }
 
             string info = InputRouter.GetSelectedTargetSummary(cfg);
@@ -331,6 +353,12 @@ namespace UniversalKbmBridge.UI
 
             OverlayTheme.DrawCapsulePill(sb, pixel, font, EditStudioLayout.GetSensInvertYRect(panelN).ToScreenRect(sw, sh),
                 cfg.InvertY ? "INV-Y: ON" : "INV-Y: OFF", cfg.InvertY, new Color(250, 204, 21), 0.92f, 0.70f, showStatusDot: true);
+
+            Color styleAcc = cfg.VisualStyle == BridgeVisualStyle.Fargo
+                ? LauncherSkinLoader.FargoAccent
+                : (cfg.VisualStyle == BridgeVisualStyle.DefaultSvg ? LauncherSkinLoader.SvgHighlight : new Color(56, 189, 248));
+            OverlayTheme.DrawCapsulePill(sb, pixel, font, EditStudioLayout.GetSensStyleRect(panelN).ToScreenRect(sw, sh),
+                $"STYLE: {LauncherSkinLoader.GetStyleDisplayName(cfg.VisualStyle)}", true, styleAcc, 0.94f, 0.70f, showStatusDot: true);
         }
 
         private static void DrawRadialWheel(SpriteBatch sb, Texture2D pixel, DynamicSpriteFont font, BridgeConfig cfg)
@@ -347,8 +375,12 @@ namespace UniversalKbmBridge.UI
             int itemR = Math.Max(26, (int)(outerR * 0.25f));
             float orbitR = outerR * 0.68f;
 
-            // Frosted outer wheel ring backdrop
-            OverlayTheme.DrawButtonShell(sb, pixel, cx, cy, outerR, true, false, false, false, false, new Color(56, 189, 248), 0.84f);
+            // Outer wheel ring backdrop (native Fargo / SVG Dial if active, otherwise Glass)
+            Texture2D dialTex = LauncherSkinLoader.GetRadialDialTexture(cfg.VisualStyle);
+            if (dialTex != null)
+                sb.Draw(dialTex, new Rectangle(cx - outerR, cy - outerR, outerR * 2, outerR * 2), Color.White * 0.90f);
+            else
+                OverlayTheme.DrawButtonShell(sb, pixel, cx, cy, outerR, true, false, false, false, false, new Color(56, 189, 248), 0.84f);
 
             int count = Math.Clamp(cfg.RadialSlices.Count, 1, 8);
             float sector = (2f * MathF.PI) / count;
@@ -399,7 +431,11 @@ namespace UniversalKbmBridge.UI
                 ? SafeLabel(cfg.RadialSlices[hovered].Label, cfg.RadialSlices[hovered].Binding, "GO")
                 : "CANCEL";
             Color hubAcc = hovered >= 0 ? new Color(52, 211, 153) : new Color(148, 163, 184);
-            OverlayTheme.DrawButtonShell(sb, pixel, cx, cy, hubR, true, hovered >= 0, false, false, false, hubAcc, 0.92f);
+            Texture2D hubTex = LauncherSkinLoader.GetRadialHubTexture(cfg.VisualStyle);
+            if (hubTex != null)
+                sb.Draw(hubTex, new Rectangle(cx - hubR, cy - hubR, hubR * 2, hubR * 2), (hovered >= 0 ? Color.White : Color.White * 0.88f));
+            else
+                OverlayTheme.DrawButtonShell(sb, pixel, cx, cy, hubR, true, hovered >= 0, false, false, false, hubAcc, 0.92f);
             float hScale = Math.Clamp(hubR / 62f, 0.54f, 0.84f);
             Vector2 hsz = font.MeasureString(hubText) * hScale;
             Utils.DrawBorderStringFourWay(sb, font, hubText, cx - hsz.X * 0.5f, cy - hsz.Y * 0.5f + 2f, hovered >= 0 ? Color.White : hubAcc, Color.Black, Vector2.Zero, hScale);
@@ -556,7 +592,22 @@ namespace UniversalKbmBridge.UI
             int kx = cx + (st.JoystickActive && !InputRouter.LayoutEditMode ? (int)(st.JoystickKnobX * maxTravel) : 0);
             int ky = cy + (st.JoystickActive && !InputRouter.LayoutEditMode ? (int)(st.JoystickKnobY * maxTravel) : 0);
 
-            OverlayTheme.DrawJoystickShell(sb, pixel, cx, cy, radiusPx, kx, ky, knobRadiusPx, st.JoystickActive, selected, InputRouter.LayoutEditMode, hiddenStick, stickColor, opacity);
+            Texture2D nativeStickBase = LauncherSkinLoader.GetJoystickBaseTexture(cfg.VisualStyle);
+            Texture2D nativeStickKnob = LauncherSkinLoader.GetJoystickKnobTexture(cfg.VisualStyle);
+            if (nativeStickBase != null && nativeStickKnob != null)
+            {
+                Color baseTint = (selected ? Color.White : (InputRouter.LayoutEditMode && hiddenStick ? new Color(248, 113, 113) : Color.White)) * Math.Min(1f, effOpacity + 0.12f);
+                sb.Draw(nativeStickBase, new Rectangle(cx - radiusPx, cy - radiusPx, radiusPx * 2, radiusPx * 2), baseTint);
+                if (selected)
+                    OverlayTheme.DrawGlassPanel(sb, pixel, new Rectangle(cx - radiusPx - 4, cy - radiusPx - 4, radiusPx * 2 + 8, radiusPx * 2 + 8), Color.Transparent, new Color(56, 189, 248), radiusPx);
+
+                Color knobTint = (st.JoystickActive ? Color.White : Color.White * 0.92f) * Math.Min(1f, effOpacity + 0.18f);
+                sb.Draw(nativeStickKnob, new Rectangle(kx - knobRadiusPx, ky - knobRadiusPx, knobRadiusPx * 2, knobRadiusPx * 2), knobTint);
+            }
+            else
+            {
+                OverlayTheme.DrawJoystickShell(sb, pixel, cx, cy, radiusPx, kx, ky, knobRadiusPx, st.JoystickActive, selected, InputRouter.LayoutEditMode, hiddenStick, stickColor, opacity);
+            }
 
             float hintScale = Math.Clamp(radiusPx / 155f, 0.56f, 0.84f);
             float hintOff = radiusPx * 0.70f;
@@ -666,6 +717,8 @@ namespace UniversalKbmBridge.UI
             SpriteBatch sb,
             Texture2D pixel,
             DynamicSpriteFont font,
+            BridgeVisualStyle style,
+            int colorIndex,
             float normX,
             float normY,
             int radiusPx,
@@ -678,26 +731,66 @@ namespace UniversalKbmBridge.UI
             Color accent,
             float opacity,
             bool circular,
-            Texture2D iconTex)
+            Texture2D iconTex,
+            bool isNativeGlyph)
         {
             int cx = (int)(normX * Main.screenWidth);
             int cy = (int)(normY * Main.screenHeight);
             int effR = (active && !editMode) ? Math.Max(16, (int)(radiusPx * 0.93f)) : radiusPx;
             int size = effR * 2;
 
-            OverlayTheme.DrawButtonShell(sb, pixel, cx, cy, radiusPx, circular, active, latchedToggle, selected, editMode, accent, opacity);
+            Texture2D nativePlate = LauncherSkinLoader.GetButtonBaseTexture(style, active || latchedToggle, colorIndex);
+            if (nativePlate != null)
+            {
+                var plateRect = new Rectangle(cx - effR, cy - effR, size, size);
+                Color plateTint = Color.White * Math.Min(1f, opacity + (active || latchedToggle ? 0.22f : 0.10f));
+                sb.Draw(nativePlate, plateRect, plateTint);
+
+                if (selected)
+                {
+                    var halo = new Rectangle(plateRect.X - 4, plateRect.Y - 4, plateRect.Width + 8, plateRect.Height + 8);
+                    OverlayTheme.DrawGlassPanel(sb, pixel, halo, Color.Transparent, new Color(56, 189, 248), style == BridgeVisualStyle.Fargo ? 12 : effR);
+                }
+                else if (editMode)
+                {
+                    var outline = new Rectangle(plateRect.X - 2, plateRect.Y - 2, plateRect.Width + 4, plateRect.Height + 4);
+                    OverlayTheme.DrawGlassPanel(sb, pixel, outline, Color.Transparent, new Color(250, 204, 21) * 0.72f, style == BridgeVisualStyle.Fargo ? 12 : effR);
+                }
+            }
+            else if (style == BridgeVisualStyle.DefaultSvg)
+            {
+                // Crisp dark translucent disc + clean white border fallback matching 默认布局.zip SVG style
+                OverlayTheme.DrawButtonShell(sb, pixel, cx, cy, radiusPx, true, active, latchedToggle, selected, editMode,
+                    active || latchedToggle ? LauncherSkinLoader.SvgHighlight : LauncherSkinLoader.SvgBorder, opacity);
+            }
+            else
+            {
+                OverlayTheme.DrawButtonShell(sb, pixel, cx, cy, radiusPx, circular, active, latchedToggle, selected, editMode, accent, opacity);
+            }
 
             if (iconTex != null)
             {
-                float maxIcon = size * (string.IsNullOrEmpty(subCaption) ? 0.58f : 0.46f);
+                float maxIcon = size * (string.IsNullOrEmpty(subCaption) ? (isNativeGlyph ? 0.64f : 0.58f) : 0.48f);
                 float iconAspect = iconTex.Width / (float)Math.Max(1, iconTex.Height);
                 int iw = iconAspect >= 1f ? (int)maxIcon : (int)(maxIcon * iconAspect);
                 int ih = iconAspect >= 1f ? (int)(maxIcon / iconAspect) : (int)maxIcon;
                 int iyOff = string.IsNullOrEmpty(subCaption) ? 0 : -(int)(effR * 0.16f);
 
-                sb.Draw(iconTex, new Rectangle(cx - iw / 2 + 2, cy - ih / 2 + iyOff + 2, iw, ih), Color.Black * 0.65f);
-                Color iconTint = active ? Color.White : Color.Lerp(accent, Color.White, 0.22f);
-                sb.Draw(iconTex, new Rectangle(cx - iw / 2, cy - ih / 2 + iyOff, iw, ih), iconTint);
+                if (isNativeGlyph)
+                {
+                    // Native Fargo & Default SVG glyphs already carry full multi-tone artwork/outlines — draw untinted!
+                    Color gTint = Color.White * Math.Min(1f, opacity + (active ? 0.25f : 0.16f));
+                    sb.Draw(iconTex, new Rectangle(cx - iw / 2, cy - ih / 2 + iyOff, iw, ih), gTint);
+                }
+                else
+                {
+                    sb.Draw(iconTex, new Rectangle(cx - iw / 2 + 2, cy - ih / 2 + iyOff + 2, iw, ih), Color.Black * 0.65f);
+                    Color iconTint = active
+                        ? Color.White
+                        : (style == BridgeVisualStyle.Fargo ? LauncherSkinLoader.FargoHighlight
+                            : (style == BridgeVisualStyle.DefaultSvg ? Color.White : Color.Lerp(accent, Color.White, 0.22f)));
+                    sb.Draw(iconTex, new Rectangle(cx - iw / 2, cy - ih / 2 + iyOff, iw, ih), iconTint);
+                }
             }
             else
             {
