@@ -39,8 +39,7 @@ namespace UniversalKbmBridge.Core
             cfg.EnsureCustomButtonsSeeded();
             var sb = new StringBuilder(512);
             static string F(float v) => v.ToString("0.###", CultureInfo.InvariantCulture);
-            static string Esc(string s) => (s ?? string.Empty).Replace("|", "").Replace(";", "").Replace(",", "").Replace("
-", "").Replace("", "").Trim();
+            static string Esc(string s) => (s ?? string.Empty).Replace("|", "").Replace(";", "").Replace(",", "").Replace("\n", "").Replace("\r", "").Trim();
 
             // Header: H|round|snap|miniLbl|opacity|btnR|dockX|dockY|joyEn|joyFloat|joyX|joyY|joyR|joyOut|joyClr
             sb.Append("H|")
@@ -116,8 +115,7 @@ namespace UniversalKbmBridge.Core
 
             string b64 = trimmed.Substring(idx + Prefix.Length).Trim();
             // Stop at whitespace if user pasted extra text around the code
-            int ws = b64.IndexOfAny(new[] { ' ', '	', '', '
-' });
+            int ws = b64.IndexOfAny(new[] { ' ', '\t', '\r', '\n' });
             if (ws > 0)
                 b64 = b64.Substring(0, ws);
 
