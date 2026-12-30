@@ -125,7 +125,7 @@ namespace UniversalKbmBridge.Core
                 || Main.editSign
                 || Main.editChest
                 || Main.mapFullscreen
-                || PlayerInput.WritingText;
+                || (PlayerInput.WritingText && !(InputRouter.LayoutEditMode && InputRouter.RenameModalOpen));
         }
 
         // True during gameplay, EDIT Studio, and Inventory; strictly false in Settings/Controls/Chat/Menus
@@ -346,7 +346,7 @@ namespace UniversalKbmBridge.Core
                         _mlContactPosProp = posProp;
                         _mlContactStateProp = stateProp;
                         _mlTouchAvailable = true;
-                        logger?.Info("UniversalKbmBridge v0.6.1: Bound tML Pocket Launcher 0.2.2+ MobileTouchInput.GetState().");
+                        logger?.Info("UniversalKbmBridge v0.6.2: Bound tML Pocket Launcher 0.2.2+ MobileTouchInput.GetState().");
                         return;
                     }
                 }
