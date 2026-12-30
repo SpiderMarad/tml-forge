@@ -56,7 +56,8 @@ namespace UniversalKbmBridge.Core
               .Append(F(cfg.JoystickY)).Append('|')
               .Append(F(cfg.JoystickRadiusScale)).Append('|')
               .Append(cfg.JoystickOutputMode).Append('|')
-              .Append(cfg.JoystickColorIndex);
+              .Append(cfg.JoystickColorIndex).Append('|')
+              .Append((int)cfg.VisualStyle);
 
             // Buttons: B|label|binding|icon|toggle|x|y|scale|color
             if (cfg.CustomButtons != null)
@@ -210,6 +211,8 @@ namespace UniversalKbmBridge.Core
             cfg.JoystickRadiusScale = PF(h[12], 0.130f, 0.07f, 0.24f);
             cfg.JoystickOutputMode = PI(h[13], 0, 0, 2);
             cfg.JoystickColorIndex = PI(h[14], 0, 0, 7);
+            if (h.Length >= 16)
+                cfg.VisualStyle = (BridgeVisualStyle)PI(h[15], 0, 0, 2);
 
             cfg.CustomButtons = newButtons;
             cfg.CustomButtonsSeeded = true;
