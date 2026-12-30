@@ -20,6 +20,13 @@ namespace UniversalKbmBridge.Config
         TwoDUniversal
     }
 
+    public enum BridgeVisualStyle
+    {
+        Fargo,
+        DefaultSvg,
+        Glass
+    }
+
     public class BridgeConfig : ModConfig
     {
         public override ConfigScope Mode => ConfigScope.ClientSide;
@@ -257,6 +264,9 @@ namespace UniversalKbmBridge.Config
 
         [DefaultValue(true)]
         public bool ShowCustomButtonsOutsideLock;
+
+        [DefaultValue(BridgeVisualStyle.Fargo)]
+        public BridgeVisualStyle VisualStyle;
 
         [DefaultValue(false)]
         public bool UseCircularButtons;
