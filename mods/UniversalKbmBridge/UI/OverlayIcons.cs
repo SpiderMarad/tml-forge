@@ -9,12 +9,14 @@ namespace UniversalKbmBridge.UI
 {
     public static class OverlayIcons
     {
+        // Exact 30 items (6 cols x 5 rows)
         public static readonly string[] PickerOrder = new[]
         {
-            "None",
-            "Pickaxe", "Axe", "Sword", "Bow", "Shield", "Backpack",
-            "Jump", "Crouch", "Sprint", "Hand", "Eye", "Crosshair",
-            "Fire", "Heart", "Star", "Hook", "Gear", "Keyboard"
+            "None", "Pickaxe", "Axe", "Sword", "Bow", "Shield",
+            "Backpack", "Jump", "Crouch", "Sprint", "Hand", "Eye",
+            "Crosshair", "Fire", "Torch", "Heart", "Potion", "Star",
+            "Hook", "Wings", "Map", "Chest", "Camera", "Home",
+            "ScrollUp", "ScrollDown", "Lock", "Radial", "Gear", "Keyboard"
         };
 
         private static readonly Dictionary<string, Texture2D> _icons = new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
@@ -37,13 +39,17 @@ namespace UniversalKbmBridge.UI
             ("\uD83E\uDDF1", "Shield"),   // Brick
             ("\uD83C\uDF92", "Backpack"), // Backpack
             ("\uD83D\uDCBC", "Backpack"), // Briefcase
-            ("\uD83D\uDCE6", "Backpack"), // Package
+            ("\uD83D\uDCE6", "Chest"),    // Package / Chest
+            ("\uD83E\uDDF0", "Chest"),    // Toolbox / Chest
             ("\u2B06", "Jump"),           // Up Arrow
-            ("\u23EB", "Jump"),           // Double Up
+            ("\u23EB", "ScrollUp"),       // Double Up
+            ("\uD83D\uDD3C", "ScrollUp"), // Up Triangle
             ("\uD83D\uDE80", "Jump"),     // Rocket
-            ("\uD83E\uDEB6", "Jump"),     // Feather
+            ("\uD83E\uDEB6", "Wings"),    // Feather
+            ("\uD83E\uDEBD", "Wings"),    // Wing
             ("\u2B07", "Crouch"),         // Down Arrow
-            ("\u23EC", "Crouch"),         // Double Down
+            ("\u23EC", "ScrollDown"),     // Double Down
+            ("\uD83D\uDD3D", "ScrollDown"), // Down Triangle
             ("\u26A1", "Sprint"),         // Lightning
             ("\uD83C\uDFC3", "Sprint"),   // Runner
             ("\uD83D\uDC5F", "Sprint"),   // Shoe
@@ -54,15 +60,19 @@ namespace UniversalKbmBridge.UI
             ("\uD83D\uDC4B", "Hand"),     // Wave
             ("\uD83D\uDC41", "Eye"),      // Eye
             ("\uD83D\uDC40", "Eye"),      // Eyes
-            ("\uD83D\uDCF7", "Eye"),      // Camera
+            ("\uD83D\uDCF7", "Camera"),   // Camera
+            ("\uD83D\uDCF8", "Camera"),   // Camera Flash
+            ("\uD83C\uDFA5", "Camera"),   // Movie Camera
             ("\uD83C\uDFAF", "Crosshair"),// Bullseye
             ("\uD83D\uDD0D", "Crosshair"),// Magnifier
             ("\uD83D\uDD25", "Fire"),     // Fire
-            ("\uD83D\uDD26", "Fire"),     // Flashlight
-            ("\uD83D\uDCA1", "Fire"),     // Bulb
+            ("\uD83D\uDD26", "Torch"),    // Flashlight / Torch
+            ("\uD83D\uDCA1", "Torch"),    // Bulb / Torch
+            ("\uD83D\uDD6F", "Torch"),    // Candle / Torch
             ("\u2764", "Heart"),          // Heart
             ("\uD83D\uDC96", "Heart"),    // Sparkling Heart
-            ("\uD83E\uDDEA", "Heart"),    // Potion / Test Tube
+            ("\uD83E\uDDEA", "Potion"),   // Potion / Test Tube
+            ("\u2697", "Potion"),         // Alembic / Potion
             ("\u2B50", "Star"),           // Star
             ("\uD83C\uDF1F", "Star"),     // Glowing Star
             ("\u2728", "Star"),           // Sparkles
@@ -70,6 +80,13 @@ namespace UniversalKbmBridge.UI
             ("\uD83E\uDE9D", "Hook"),     // Hook
             ("\u2693", "Hook"),           // Anchor
             ("\uD83D\uDD17", "Hook"),     // Link
+            ("\uD83D\uDDFA", "Map"),      // World Map
+            ("\uD83E\uDDED", "Map"),      // Compass
+            ("\uD83C\uDFE0", "Home"),     // House / Recall
+            ("\uD83D\uDD12", "Lock"),     // Lock
+            ("\uD83D\uDD13", "Lock"),     // Unlock
+            ("\u2638", "Radial"),         // Wheel of Dharma / Radial
+            ("\uD83C\uDFA1", "Radial"),   // Ferris Wheel / Radial
             ("\u2699", "Gear"),           // Gear
             ("\uD83D\uDD27", "Gear"),     // Wrench
             ("\uD83D\uDEE0", "Gear"),     // Hammer and Wrench
@@ -138,6 +155,11 @@ namespace UniversalKbmBridge.UI
                 "Crouch" => "DUCK",
                 "Shield" => "SHLD",
                 "Sprint" => "RUN",
+                "Potion" => "POT",
+                "Camera" => "CAM",
+                "ScrollUp" => "WHL+",
+                "ScrollDown" => "WHL-",
+                "Radial" => "RAD",
                 _ => iconId.ToUpperInvariant()
             };
         }
@@ -176,6 +198,11 @@ namespace UniversalKbmBridge.UI
                 if (string.IsNullOrEmpty(trimmed) || trimmed.Equals("KB", StringComparison.OrdinalIgnoreCase) || trimmed.Equals("KEYB", StringComparison.OrdinalIgnoreCase))
                     return GetIcon("Keyboard");
             }
+            else if (kind == SpecialBindingKind.RadialWheel)
+            {
+                if (string.IsNullOrEmpty(trimmed) || trimmed.Equals("RAD", StringComparison.OrdinalIgnoreCase) || trimmed.Equals("RADIAL", StringComparison.OrdinalIgnoreCase))
+                    return GetIcon("Radial");
+            }
 
             return null;
         }
@@ -210,6 +237,17 @@ namespace UniversalKbmBridge.UI
                 _icons["Heart"] = BuildHeart(gd);
                 _icons["Star"] = BuildStar(gd);
                 _icons["Hook"] = BuildHook(gd);
+                _icons["Torch"] = BuildTorch(gd);
+                _icons["Map"] = BuildMap(gd);
+                _icons["Potion"] = BuildPotion(gd);
+                _icons["Wings"] = BuildWings(gd);
+                _icons["Chest"] = BuildChest(gd);
+                _icons["Camera"] = BuildCamera(gd);
+                _icons["ScrollUp"] = BuildScrollUp(gd);
+                _icons["ScrollDown"] = BuildScrollDown(gd);
+                _icons["Lock"] = BuildLock(gd);
+                _icons["Radial"] = BuildRadial(gd);
+                _icons["Home"] = BuildHome(gd);
             }
             catch
             {
@@ -278,18 +316,13 @@ namespace UniversalKbmBridge.UI
             return tex;
         }
 
-        private static Texture2D BuildGear(GraphicsDevice gd)
+        private static Texture2D BuildGear(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
         {
-            return BakeSdf(gd, (x, y) =>
-            {
-                float d = MathF.Sqrt(x * x + y * y);
-                float theta = MathF.Atan2(y, x);
-                float tooth = Math.Clamp((MathF.Cos(theta * 8f) + 0.14f) / 0.34f, 0f, 1f);
-                float outer = d - (0.59f + tooth * 0.25f);
-                float hole = 0.25f - d;
-                return MathF.Max(outer, hole);
-            });
-        }
+            float d = MathF.Sqrt(x * x + y * y);
+            float theta = MathF.Atan2(y, x);
+            float tooth = Math.Clamp((MathF.Cos(theta * 8f) + 0.14f) / 0.34f, 0f, 1f);
+            return MathF.Max(d - (0.59f + tooth * 0.25f), 0.25f - d);
+        });
 
         private static Texture2D BuildKeyboard(GraphicsDevice gd)
         {
@@ -319,220 +352,274 @@ namespace UniversalKbmBridge.UI
             return tex;
         }
 
-        private static Texture2D BuildPickaxe(GraphicsDevice gd)
+        private static Texture2D BuildPickaxe(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
         {
-            return BakeSdf(gd, (x, y) =>
-            {
-                // Diagonal handle from bottom-left to top-right
-                float handle = SdSeg(x, y, -0.68f, 0.68f, 0.44f, -0.44f) - 0.095f;
-                // Curved double-tipped pickaxe head centered at top-right
-                float cx = x + 0.14f, cy = y - 0.14f;
-                float r = MathF.Sqrt(cx * cx + cy * cy);
-                float ang = MathF.Atan2(cy, cx);
-                float diff = MathF.Abs(ang + 0.7854f);
-                if (diff > MathF.PI) diff = 2f * MathF.PI - diff;
-                float thickness = MathF.Max(0.02f, 0.125f * (1f - Math.Clamp((diff - 0.55f) / 0.48f, 0f, 1f)));
-                float arc = MathF.Abs(r - 0.76f) - thickness;
-                float clip = diff - 0.98f;
-                float head = MathF.Max(arc, clip * 0.65f);
-                return MathF.Min(handle, head);
-            });
-        }
+            float handle = SdSeg(x, y, -0.68f, 0.68f, 0.44f, -0.44f) - 0.095f;
+            float cx = x + 0.14f, cy = y - 0.14f;
+            float r = MathF.Sqrt(cx * cx + cy * cy);
+            float ang = MathF.Atan2(cy, cx);
+            float diff = MathF.Abs(ang + 0.7854f);
+            if (diff > MathF.PI) diff = 2f * MathF.PI - diff;
+            float thickness = MathF.Max(0.02f, 0.125f * (1f - Math.Clamp((diff - 0.55f) / 0.48f, 0f, 1f)));
+            float head = MathF.Max(MathF.Abs(r - 0.76f) - thickness, (diff - 0.98f) * 0.65f);
+            return MathF.Min(handle, head);
+        });
 
-        private static Texture2D BuildAxe(GraphicsDevice gd)
+        private static Texture2D BuildAxe(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
         {
-            return BakeSdf(gd, (x, y) =>
-            {
-                float handle = SdSeg(x, y, -0.66f, 0.68f, 0.46f, -0.46f) - 0.095f;
-                // Swept axe blade protruding downward-right from head
-                float bladeCore = SdSeg(x, y, 0.10f, -0.58f, 0.58f, -0.10f) - 0.16f;
-                float bladeEdge = MathF.Sqrt((x - 0.28f) * (x - 0.28f) + (y + 0.28f) * (y + 0.28f)) - 0.48f;
-                float blade = MathF.Max(MathF.Min(bladeCore, bladeEdge), -(x - y - 0.18f));
-                return MathF.Min(handle, blade);
-            });
-        }
+            float handle = SdSeg(x, y, -0.66f, 0.68f, 0.46f, -0.46f) - 0.095f;
+            float bladeCore = SdSeg(x, y, 0.10f, -0.58f, 0.58f, -0.10f) - 0.16f;
+            float bladeEdge = MathF.Sqrt((x - 0.28f) * (x - 0.28f) + (y + 0.28f) * (y + 0.28f)) - 0.48f;
+            float blade = MathF.Max(MathF.Min(bladeCore, bladeEdge), -(x - y - 0.18f));
+            return MathF.Min(handle, blade);
+        });
 
-        private static Texture2D BuildSword(GraphicsDevice gd)
+        private static Texture2D BuildSword(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
         {
-            return BakeSdf(gd, (x, y) =>
-            {
-                float blade = SdSeg(x, y, -0.22f, 0.22f, 0.66f, -0.66f) - 0.115f;
-                float guard = SdSeg(x, y, -0.50f, -0.02f, 0.02f, 0.50f) - 0.085f;
-                float grip = SdSeg(x, y, -0.26f, 0.26f, -0.62f, 0.62f) - 0.075f;
-                float pommel = MathF.Sqrt((x + 0.66f) * (x + 0.66f) + (y - 0.66f) * (y - 0.66f)) - 0.125f;
-                return MathF.Min(MathF.Min(blade, guard), MathF.Min(grip, pommel));
-            });
-        }
+            float blade = SdSeg(x, y, -0.22f, 0.22f, 0.66f, -0.66f) - 0.115f;
+            float guard = SdSeg(x, y, -0.50f, -0.02f, 0.02f, 0.50f) - 0.085f;
+            float grip = SdSeg(x, y, -0.26f, 0.26f, -0.62f, 0.62f) - 0.075f;
+            float pommel = MathF.Sqrt((x + 0.66f) * (x + 0.66f) + (y - 0.66f) * (y - 0.66f)) - 0.125f;
+            return MathF.Min(MathF.Min(blade, guard), MathF.Min(grip, pommel));
+        });
 
-        private static Texture2D BuildBow(GraphicsDevice gd)
+        private static Texture2D BuildBow(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
         {
-            return BakeSdf(gd, (x, y) =>
-            {
-                float r = MathF.Sqrt((x + 0.32f) * (x + 0.32f) + y * y);
-                float arc = MathF.Max(MathF.Abs(r - 0.72f) - 0.08f, -(x + 0.12f));
-                float strng = SdSeg(x, y, -0.10f, -0.68f, -0.10f, 0.68f) - 0.045f;
-                float shaft = SdSeg(x, y, -0.58f, 0f, 0.68f, 0f) - 0.055f;
-                float tip1 = SdSeg(x, y, 0.44f, -0.20f, 0.72f, 0f) - 0.055f;
-                float tip2 = SdSeg(x, y, 0.44f, 0.20f, 0.72f, 0f) - 0.055f;
-                return MathF.Min(MathF.Min(arc, strng), MathF.Min(shaft, MathF.Min(tip1, tip2)));
-            });
-        }
+            float r = MathF.Sqrt((x + 0.32f) * (x + 0.32f) + y * y);
+            float arc = MathF.Max(MathF.Abs(r - 0.72f) - 0.08f, -(x + 0.12f));
+            float strng = SdSeg(x, y, -0.10f, -0.68f, -0.10f, 0.68f) - 0.045f;
+            float shaft = SdSeg(x, y, -0.58f, 0f, 0.68f, 0f) - 0.055f;
+            float tip1 = SdSeg(x, y, 0.44f, -0.20f, 0.72f, 0f) - 0.055f;
+            float tip2 = SdSeg(x, y, 0.44f, 0.20f, 0.72f, 0f) - 0.055f;
+            return MathF.Min(MathF.Min(arc, strng), MathF.Min(shaft, MathF.Min(tip1, tip2)));
+        });
 
-        private static Texture2D BuildShield(GraphicsDevice gd)
+        private static Texture2D BuildShield(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
         {
-            return BakeSdf(gd, (x, y) =>
-            {
-                float w = 0.68f * (1f - Math.Clamp((y - 0.05f) * 0.85f, 0f, 0.92f));
-                float body = MathF.Max(MathF.Abs(x) - w, MathF.Max(-y - 0.72f, y - 0.78f));
-                float inner = MathF.Max(MathF.Abs(x) - (w - 0.14f), MathF.Max(-y - 0.56f, y - 0.58f));
-                float crossV = SdSeg(x, y, 0f, -0.45f, 0f, 0.42f) - 0.075f;
-                float crossH = SdSeg(x, y, -0.34f, -0.08f, 0.34f, -0.08f) - 0.075f;
-                return MathF.Min(MathF.Max(body, -inner), MathF.Min(crossV, crossH));
-            });
-        }
+            float w = 0.68f * (1f - Math.Clamp((y - 0.05f) * 0.85f, 0f, 0.92f));
+            float body = MathF.Max(MathF.Abs(x) - w, MathF.Max(-y - 0.72f, y - 0.78f));
+            float inner = MathF.Max(MathF.Abs(x) - (w - 0.14f), MathF.Max(-y - 0.56f, y - 0.58f));
+            float crossV = SdSeg(x, y, 0f, -0.45f, 0f, 0.42f) - 0.075f;
+            float crossH = SdSeg(x, y, -0.34f, -0.08f, 0.34f, -0.08f) - 0.075f;
+            return MathF.Min(MathF.Max(body, -inner), MathF.Min(crossV, crossH));
+        });
 
-        private static Texture2D BuildBackpack(GraphicsDevice gd)
+        private static Texture2D BuildBackpack(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
         {
-            return BakeSdf(gd, (x, y) =>
-            {
-                float mainBox = SdBox(x, y - 0.08f, 0.62f, 0.64f, 0.18f);
-                float handle = MathF.Max(MathF.Abs(MathF.Sqrt(x * x + (y + 0.52f) * (y + 0.52f)) - 0.26f) - 0.065f, y + 0.52f);
-                float flapCut = SdBox(x, y + 0.12f, 0.48f, 0.045f, 0.02f);
-                float buckle = SdBox(x, y - 0.18f, 0.14f, 0.12f, 0.04f);
-                float pocketCut = SdBox(x, y - 0.40f, 0.40f, 0.04f, 0.02f);
-                float d = MathF.Min(mainBox, handle);
-                d = MathF.Max(d, -flapCut);
-                d = MathF.Max(d, -pocketCut);
-                return MathF.Min(d, buckle);
-            });
-        }
+            float mainBox = SdBox(x, y - 0.08f, 0.62f, 0.64f, 0.18f);
+            float handle = MathF.Max(MathF.Abs(MathF.Sqrt(x * x + (y + 0.52f) * (y + 0.52f)) - 0.26f) - 0.065f, y + 0.52f);
+            float flapCut = SdBox(x, y + 0.12f, 0.48f, 0.045f, 0.02f);
+            float buckle = SdBox(x, y - 0.18f, 0.14f, 0.12f, 0.04f);
+            float pocketCut = SdBox(x, y - 0.40f, 0.40f, 0.04f, 0.02f);
+            float d = MathF.Min(mainBox, handle);
+            d = MathF.Max(d, -flapCut);
+            d = MathF.Max(d, -pocketCut);
+            return MathF.Min(d, buckle);
+        });
 
-        private static Texture2D BuildJump(GraphicsDevice gd)
+        private static Texture2D BuildJump(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
         {
-            return BakeSdf(gd, (x, y) =>
-            {
-                float left = SdSeg(x, y, 0f, -0.68f, -0.56f, -0.06f) - 0.115f;
-                float right = SdSeg(x, y, 0f, -0.68f, 0.56f, -0.06f) - 0.115f;
-                float stem = SdSeg(x, y, 0f, -0.52f, 0f, 0.70f) - 0.125f;
-                return MathF.Min(stem, MathF.Min(left, right));
-            });
-        }
+            float left = SdSeg(x, y, 0f, -0.68f, -0.56f, -0.06f) - 0.115f;
+            float right = SdSeg(x, y, 0f, -0.68f, 0.56f, -0.06f) - 0.115f;
+            float stem = SdSeg(x, y, 0f, -0.52f, 0f, 0.70f) - 0.125f;
+            return MathF.Min(stem, MathF.Min(left, right));
+        });
 
-        private static Texture2D BuildCrouch(GraphicsDevice gd)
+        private static Texture2D BuildCrouch(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
         {
-            return BakeSdf(gd, (x, y) =>
-            {
-                float left = SdSeg(x, y, 0f, 0.50f, -0.54f, -0.08f) - 0.11f;
-                float right = SdSeg(x, y, 0f, 0.50f, 0.54f, -0.08f) - 0.11f;
-                float stem = SdSeg(x, y, 0f, -0.66f, 0f, 0.36f) - 0.12f;
-                float floor = SdSeg(x, y, -0.58f, 0.74f, 0.58f, 0.74f) - 0.075f;
-                return MathF.Min(MathF.Min(stem, floor), MathF.Min(left, right));
-            });
-        }
+            float left = SdSeg(x, y, 0f, 0.50f, -0.54f, -0.08f) - 0.11f;
+            float right = SdSeg(x, y, 0f, 0.50f, 0.54f, -0.08f) - 0.11f;
+            float stem = SdSeg(x, y, 0f, -0.66f, 0f, 0.36f) - 0.12f;
+            float floor = SdSeg(x, y, -0.58f, 0.74f, 0.58f, 0.74f) - 0.075f;
+            return MathF.Min(MathF.Min(stem, floor), MathF.Min(left, right));
+        });
 
-        private static Texture2D BuildSprint(GraphicsDevice gd)
+        private static Texture2D BuildSprint(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
         {
-            return BakeSdf(gd, (x, y) =>
-            {
-                float s1 = SdSeg(x, y, 0.18f, -0.76f, -0.34f, 0.06f) - 0.125f;
-                float s2 = SdSeg(x, y, -0.34f, 0.06f, 0.28f, -0.04f) - 0.115f;
-                float s3 = SdSeg(x, y, 0.28f, -0.04f, -0.18f, 0.76f) - 0.125f;
-                return MathF.Min(s1, MathF.Min(s2, s3));
-            });
-        }
+            float s1 = SdSeg(x, y, 0.18f, -0.76f, -0.34f, 0.06f) - 0.125f;
+            float s2 = SdSeg(x, y, -0.34f, 0.06f, 0.28f, -0.04f) - 0.115f;
+            float s3 = SdSeg(x, y, 0.28f, -0.04f, -0.18f, 0.76f) - 0.125f;
+            return MathF.Min(s1, MathF.Min(s2, s3));
+        });
 
-        private static Texture2D BuildHand(GraphicsDevice gd)
+        private static Texture2D BuildHand(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
         {
-            return BakeSdf(gd, (x, y) =>
-            {
-                float palm = SdBox(x, y - 0.24f, 0.38f, 0.34f, 0.16f);
-                float f1 = SdSeg(x, y, -0.30f, -0.05f, -0.30f, -0.46f) - 0.085f;
-                float f2 = SdSeg(x, y, -0.10f, -0.08f, -0.10f, -0.66f) - 0.085f;
-                float f3 = SdSeg(x, y, 0.10f, -0.08f, 0.10f, -0.62f) - 0.085f;
-                float f4 = SdSeg(x, y, 0.30f, -0.02f, 0.30f, -0.44f) - 0.085f;
-                float thumb = SdSeg(x, y, -0.34f, 0.24f, -0.58f, 0.00f) - 0.085f;
-                return MathF.Min(palm, MathF.Min(MathF.Min(f1, f2), MathF.Min(MathF.Min(f3, f4), thumb)));
-            });
-        }
+            float palm = SdBox(x, y - 0.24f, 0.38f, 0.34f, 0.16f);
+            float f1 = SdSeg(x, y, -0.30f, -0.05f, -0.30f, -0.46f) - 0.085f;
+            float f2 = SdSeg(x, y, -0.10f, -0.08f, -0.10f, -0.66f) - 0.085f;
+            float f3 = SdSeg(x, y, 0.10f, -0.08f, 0.10f, -0.62f) - 0.085f;
+            float f4 = SdSeg(x, y, 0.30f, -0.02f, 0.30f, -0.44f) - 0.085f;
+            float thumb = SdSeg(x, y, -0.34f, 0.24f, -0.58f, 0.00f) - 0.085f;
+            return MathF.Min(palm, MathF.Min(MathF.Min(f1, f2), MathF.Min(MathF.Min(f3, f4), thumb)));
+        });
 
-        private static Texture2D BuildEye(GraphicsDevice gd)
+        private static Texture2D BuildEye(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
         {
-            return BakeSdf(gd, (x, y) =>
-            {
-                float top = MathF.Sqrt(x * x + (y - 0.62f) * (y - 0.62f)) - 0.98f;
-                float bot = MathF.Sqrt(x * x + (y + 0.62f) * (y + 0.62f)) - 0.98f;
-                float almond = MathF.Max(top, bot);
-                float ring = MathF.Abs(almond) - 0.095f;
-                float iris = MathF.Sqrt(x * x + y * y) - 0.28f;
-                float pupil = 0.11f - MathF.Sqrt(x * x + y * y);
-                return MathF.Min(ring, MathF.Max(iris, pupil));
-            });
-        }
+            float top = MathF.Sqrt(x * x + (y - 0.62f) * (y - 0.62f)) - 0.98f;
+            float bot = MathF.Sqrt(x * x + (y + 0.62f) * (y + 0.62f)) - 0.98f;
+            float ring = MathF.Abs(MathF.Max(top, bot)) - 0.095f;
+            float d = MathF.Sqrt(x * x + y * y);
+            return MathF.Min(ring, MathF.Max(d - 0.28f, 0.11f - d));
+        });
 
-        private static Texture2D BuildCrosshair(GraphicsDevice gd)
+        private static Texture2D BuildCrosshair(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
         {
-            return BakeSdf(gd, (x, y) =>
-            {
-                float d = MathF.Sqrt(x * x + y * y);
-                float ring = MathF.Abs(d - 0.56f) - 0.08f;
-                float dot = d - 0.13f;
-                float t = SdSeg(x, y, 0f, -0.82f, 0f, -0.34f) - 0.07f;
-                float b = SdSeg(x, y, 0f, 0.34f, 0f, 0.82f) - 0.07f;
-                float l = SdSeg(x, y, -0.82f, 0f, -0.34f, 0f) - 0.07f;
-                float r = SdSeg(x, y, 0.34f, 0f, 0.82f, 0f) - 0.07f;
-                return MathF.Min(MathF.Min(ring, dot), MathF.Min(MathF.Min(t, b), MathF.Min(l, r)));
-            });
-        }
+            float d = MathF.Sqrt(x * x + y * y);
+            float ring = MathF.Abs(d - 0.56f) - 0.08f;
+            float dot = d - 0.13f;
+            float t = SdSeg(x, y, 0f, -0.82f, 0f, -0.34f) - 0.07f;
+            float b = SdSeg(x, y, 0f, 0.34f, 0f, 0.82f) - 0.07f;
+            float l = SdSeg(x, y, -0.82f, 0f, -0.34f, 0f) - 0.07f;
+            float r = SdSeg(x, y, 0.34f, 0f, 0.82f, 0f) - 0.07f;
+            return MathF.Min(MathF.Min(ring, dot), MathF.Min(MathF.Min(t, b), MathF.Min(l, r)));
+        });
 
-        private static Texture2D BuildFire(GraphicsDevice gd)
+        private static Texture2D BuildFire(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
         {
-            return BakeSdf(gd, (x, y) =>
-            {
-                float baseC = MathF.Sqrt(x * x + (y - 0.22f) * (y - 0.22f)) - 0.48f;
-                float tip = SdSeg(x, y, 0f, -0.74f, 0f, 0.22f) - (0.44f * Math.Clamp((y + 0.78f) / 1.05f, 0.06f, 1f));
-                float tongue = SdSeg(x, y, 0.24f, -0.34f, 0.16f, 0.20f) - 0.18f;
-                float flame = MathF.Min(MathF.Min(baseC, tip), tongue);
-                float inner = MathF.Sqrt(x * x + (y - 0.34f) * (y - 0.34f)) - 0.20f;
-                return MathF.Max(flame, -inner);
-            });
-        }
+            float baseC = MathF.Sqrt(x * x + (y - 0.22f) * (y - 0.22f)) - 0.48f;
+            float tip = SdSeg(x, y, 0f, -0.74f, 0f, 0.22f) - (0.44f * Math.Clamp((y + 0.78f) / 1.05f, 0.06f, 1f));
+            float tongue = SdSeg(x, y, 0.24f, -0.34f, 0.16f, 0.20f) - 0.18f;
+            float flame = MathF.Min(MathF.Min(baseC, tip), tongue);
+            float inner = MathF.Sqrt(x * x + (y - 0.34f) * (y - 0.34f)) - 0.20f;
+            return MathF.Max(flame, -inner);
+        });
 
-        private static Texture2D BuildHeart(GraphicsDevice gd)
+        private static Texture2D BuildHeart(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
         {
-            return BakeSdf(gd, (x, y) =>
-            {
-                float ax = MathF.Abs(x);
-                float ny = y + 0.10f;
-                float lobe = MathF.Sqrt((ax - 0.34f) * (ax - 0.34f) + (ny + 0.24f) * (ny + 0.24f)) - 0.38f;
-                float bottom = SdSeg(ax, ny, 0.56f, -0.02f, 0f, 0.68f) - 0.16f;
-                float fillTri = MathF.Max(ax + ny - 0.66f, MathF.Max(-ny - 0.24f, ny - 0.68f));
-                return MathF.Min(lobe, MathF.Min(bottom, fillTri));
-            });
-        }
+            float ax = MathF.Abs(x);
+            float ny = y + 0.10f;
+            float lobe = MathF.Sqrt((ax - 0.34f) * (ax - 0.34f) + (ny + 0.24f) * (ny + 0.24f)) - 0.38f;
+            float bottom = SdSeg(ax, ny, 0.56f, -0.02f, 0f, 0.68f) - 0.16f;
+            float fillTri = MathF.Max(ax + ny - 0.66f, MathF.Max(-ny - 0.24f, ny - 0.68f));
+            return MathF.Min(lobe, MathF.Min(bottom, fillTri));
+        });
 
-        private static Texture2D BuildStar(GraphicsDevice gd)
+        private static Texture2D BuildStar(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
         {
-            return BakeSdf(gd, (x, y) =>
-            {
-                float r = MathF.Sqrt(x * x + y * y);
-                float ang = MathF.Atan2(y, x) + MathF.PI * 0.5f;
-                float sector = (2f * MathF.PI) / 5f;
-                float a = ((ang % sector) + sector) % sector - sector * 0.5f;
-                float rad = 0.38f + 0.44f * MathF.Pow(MathF.Max(0f, MathF.Cos(a * 2.5f)), 1.6f);
-                return r - rad;
-            });
-        }
+            float r = MathF.Sqrt(x * x + y * y);
+            float ang = MathF.Atan2(y, x) + MathF.PI * 0.5f;
+            float sector = (2f * MathF.PI) / 5f;
+            float a = ((ang % sector) + sector) % sector - sector * 0.5f;
+            float rad = 0.38f + 0.44f * MathF.Pow(MathF.Max(0f, MathF.Cos(a * 2.5f)), 1.6f);
+            return r - rad;
+        });
 
-        private static Texture2D BuildHook(GraphicsDevice gd)
+        private static Texture2D BuildHook(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
         {
-            return BakeSdf(gd, (x, y) =>
-            {
-                float ring = MathF.Abs(MathF.Sqrt((x - 0.18f) * (x - 0.18f) + (y + 0.58f) * (y + 0.58f)) - 0.18f) - 0.075f;
-                float shaft = SdSeg(x, y, 0.18f, -0.38f, 0.18f, 0.26f) - 0.085f;
-                float jArc = MathF.Max(MathF.Abs(MathF.Sqrt((x + 0.12f) * (x + 0.12f) + (y - 0.26f) * (y - 0.26f)) - 0.30f) - 0.085f, -(y - 0.26f));
-                float barb = SdSeg(x, y, -0.42f, 0.24f, -0.22f, 0.02f) - 0.075f;
-                return MathF.Min(MathF.Min(ring, shaft), MathF.Min(jArc, barb));
-            });
-        }
+            float ring = MathF.Abs(MathF.Sqrt((x - 0.18f) * (x - 0.18f) + (y + 0.58f) * (y + 0.58f)) - 0.18f) - 0.075f;
+            float shaft = SdSeg(x, y, 0.18f, -0.38f, 0.18f, 0.26f) - 0.085f;
+            float jArc = MathF.Max(MathF.Abs(MathF.Sqrt((x + 0.12f) * (x + 0.12f) + (y - 0.26f) * (y - 0.26f)) - 0.30f) - 0.085f, -(y - 0.26f));
+            float barb = SdSeg(x, y, -0.42f, 0.24f, -0.22f, 0.02f) - 0.075f;
+            return MathF.Min(MathF.Min(ring, shaft), MathF.Min(jArc, barb));
+        });
+
+        // --- 11 New v0.7.0 Vector Icons ---
+        private static Texture2D BuildTorch(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
+        {
+            float stick = SdSeg(x, y, -0.14f, 0.74f, 0.06f, -0.02f) - 0.11f;
+            float collar = SdBox(x - 0.06f, y + 0.04f, 0.20f, 0.08f, 0.03f);
+            float flame = MathF.Min(
+                MathF.Sqrt((x - 0.08f) * (x - 0.08f) + (y + 0.34f) * (y + 0.34f)) - 0.26f,
+                SdSeg(x, y, 0.08f, -0.78f, 0.08f, -0.34f) - (0.24f * Math.Clamp((y + 0.80f) / 0.52f, 0.05f, 1f)));
+            return MathF.Min(MathF.Min(stick, collar), flame);
+        });
+
+        private static Texture2D BuildMap(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
+        {
+            // Folded 3-panel map with pin marker
+            float p1 = SdBox(x + 0.46f, y - 0.04f, 0.20f, 0.56f, 0.04f);
+            float p2 = SdBox(x, y + 0.04f, 0.20f, 0.56f, 0.04f);
+            float p3 = SdBox(x - 0.46f, y - 0.04f, 0.20f, 0.56f, 0.04f);
+            float folds = MathF.Min(p1, MathF.Min(p2, p3));
+            float cut1 = SdSeg(x, y, -0.23f, -0.7f, -0.23f, 0.7f) - 0.035f;
+            float cut2 = SdSeg(x, y, 0.23f, -0.7f, 0.23f, 0.7f) - 0.035f;
+            float pinHole = MathF.Sqrt(x * x + (y + 0.10f) * (y + 0.10f)) - 0.14f;
+            return MathF.Max(MathF.Max(folds, -MathF.Min(cut1, cut2)), -pinHole);
+        });
+
+        private static Texture2D BuildPotion(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
+        {
+            float bulb = MathF.Sqrt(x * x + (y - 0.24f) * (y - 0.24f)) - 0.50f;
+            float neck = SdBox(x, y + 0.34f, 0.18f, 0.26f, 0.04f);
+            float rim = SdBox(x, y + 0.62f, 0.28f, 0.09f, 0.04f);
+            float bottle = MathF.Min(bulb, MathF.Min(neck, rim));
+            float liquidCut = MathF.Max(MathF.Sqrt(x * x + (y - 0.24f) * (y - 0.24f)) - 0.36f, y - 0.22f);
+            return MathF.Max(bottle, -liquidCut);
+        });
+
+        private static Texture2D BuildWings(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
+        {
+            float ax = MathF.Abs(x);
+            float f1 = SdSeg(ax, y, 0.08f, 0.26f, 0.80f, -0.52f) - 0.14f;
+            float f2 = SdSeg(ax, y, 0.10f, 0.36f, 0.72f, -0.08f) - 0.12f;
+            float f3 = SdSeg(ax, y, 0.10f, 0.44f, 0.54f, 0.32f) - 0.10f;
+            return MathF.Min(f1, MathF.Min(f2, f3));
+        });
+
+        private static Texture2D BuildChest(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
+        {
+            float box = SdBox(x, y - 0.04f, 0.70f, 0.54f, 0.12f);
+            float seam = SdBox(x, y + 0.08f, 0.72f, 0.045f, 0.01f);
+            float latch = SdBox(x, y - 0.06f, 0.16f, 0.18f, 0.04f);
+            return MathF.Min(MathF.Max(box, -seam), latch);
+        });
+
+        private static Texture2D BuildCamera(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
+        {
+            float body = SdBox(x, y - 0.08f, 0.72f, 0.48f, 0.14f);
+            float hump = SdBox(x, y + 0.44f, 0.30f, 0.16f, 0.08f);
+            float shell = MathF.Min(body, hump);
+            float dLens = MathF.Sqrt(x * x + (y - 0.08f) * (y - 0.08f));
+            float lensCut = dLens - 0.30f;
+            float lensDot = dLens - 0.16f;
+            return MathF.Min(MathF.Max(shell, -lensCut), lensDot);
+        });
+
+        private static Texture2D BuildScrollUp(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
+        {
+            float top = MathF.Min(SdSeg(x, y, 0f, -0.58f, -0.56f, -0.06f), SdSeg(x, y, 0f, -0.58f, 0.56f, -0.06f)) - 0.11f;
+            float bot = MathF.Min(SdSeg(x, y, 0f, 0.04f, -0.56f, 0.56f), SdSeg(x, y, 0f, 0.04f, 0.56f, 0.56f)) - 0.11f;
+            return MathF.Min(top, bot);
+        });
+
+        private static Texture2D BuildScrollDown(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
+        {
+            float top = MathF.Min(SdSeg(x, y, 0f, -0.04f, -0.56f, -0.56f), SdSeg(x, y, 0f, -0.04f, 0.56f, -0.56f)) - 0.11f;
+            float bot = MathF.Min(SdSeg(x, y, 0f, 0.58f, -0.56f, 0.06f), SdSeg(x, y, 0f, 0.58f, 0.56f, 0.06f)) - 0.11f;
+            return MathF.Min(top, bot);
+        });
+
+        private static Texture2D BuildLock(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
+        {
+            float body = SdBox(x, y - 0.24f, 0.56f, 0.44f, 0.12f);
+            float shackle = MathF.Max(MathF.Abs(MathF.Sqrt(x * x + (y + 0.22f) * (y + 0.22f)) - 0.34f) - 0.09f, y + 0.22f);
+            float legs = MathF.Min(SdSeg(x, y, -0.34f, -0.22f, -0.34f, -0.04f), SdSeg(x, y, 0.34f, -0.22f, 0.34f, -0.04f)) - 0.09f;
+            float keyhole = MathF.Min(MathF.Sqrt(x * x + (y - 0.16f) * (y - 0.16f)) - 0.11f, SdSeg(x, y, 0f, 0.18f, 0f, 0.40f) - 0.06f);
+            return MathF.Max(MathF.Min(body, MathF.Min(shackle, legs)), -keyhole);
+        });
+
+        private static Texture2D BuildRadial(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
+        {
+            float d = MathF.Sqrt(x * x + y * y);
+            float outerRing = MathF.Abs(d - 0.68f) - 0.085f;
+            float hub = MathF.Abs(d - 0.22f) - 0.075f;
+            float s1 = SdSeg(x, y, 0f, -0.68f, 0f, -0.24f) - 0.065f;
+            float s2 = SdSeg(x, y, 0f, 0.24f, 0f, 0.68f) - 0.065f;
+            float s3 = SdSeg(x, y, -0.59f, -0.34f, -0.20f, -0.12f) - 0.065f;
+            float s4 = SdSeg(x, y, 0.20f, 0.12f, 0.59f, 0.34f) - 0.065f;
+            float s5 = SdSeg(x, y, 0.59f, -0.34f, 0.20f, -0.12f) - 0.065f;
+            float s6 = SdSeg(x, y, -0.20f, 0.12f, -0.59f, 0.34f) - 0.065f;
+            float spokes = MathF.Min(MathF.Min(s1, s2), MathF.Min(MathF.Min(s3, s4), MathF.Min(s5, s6)));
+            return MathF.Min(MathF.Min(outerRing, hub), spokes);
+        });
+
+        private static Texture2D BuildHome(GraphicsDevice gd) => BakeSdf(gd, (x, y) =>
+        {
+            float roofL = SdSeg(x, y, 0f, -0.70f, -0.74f, -0.02f) - 0.11f;
+            float roofR = SdSeg(x, y, 0f, -0.70f, 0.74f, -0.02f) - 0.11f;
+            float wall = SdBox(x, y - 0.24f, 0.52f, 0.44f, 0.06f);
+            float door = SdBox(x, y - 0.42f, 0.18f, 0.28f, 0.04f);
+            return MathF.Min(MathF.Min(roofL, roofR), MathF.Max(wall, -door));
+        });
     }
 }
