@@ -63,6 +63,9 @@ namespace UniversalKbmBridge
             if (UniversalKbmBridge.ToggleEditKey?.JustPressed == true)
                 InputRouter.SetEditMode(!InputRouter.LayoutEditMode, cfg);
 
+            // Poll Android/native keyboard characters when Edit Studio Rename modal is open
+            InputRouter.PollRenameNativeKeyboard(cfg);
+
             // Always run full 1-way pipeline on every game update tick
             VirtualKbmEmitter.PumpPipeline(force: true);
         }
@@ -107,7 +110,7 @@ namespace UniversalKbmBridge
         public override CommandType Type => CommandType.Chat;
         public override string Command => "kbm";
         public override string Usage => "/kbm [edit|add|rename|resize|bind|del|list|hud|hide|probe|reset]";
-        public override string Description => "Control Universal KB/M Bridge v0.6.1 (add/rename/resize/bind custom touch buttons, edit studio, auto-hide).";
+        public override string Description => "Control Universal KB/M Bridge v0.6.2 (add/rename/resize/bind custom touch buttons, edit studio, auto-hide).";
 
         public override void Action(CommandCaller caller, string input, string[] args)
         {
@@ -249,6 +252,15 @@ namespace UniversalKbmBridge
                     }
                     break;
 
+                case "stick":
+                    if (cfg != null)
+                    {
+                        cfg.EnableVirtualJoystick = !cfg.EnableVirtualJoystick;
+                        InputRouter.SaveConfigNow(cfg);
+                        Main.NewText($"Move Joystick: {(cfg.EnableVirtualJoystick ? "ON" : "OFF")}", new Color(56, 189, 248));
+                    }
+                    break;
+
                 case "probe":
                 case "layers":
                     bool verbose = args.Length >= 2 && args[1].Equals("full", StringComparison.OrdinalIgnoreCase);
@@ -266,7 +278,7 @@ namespace UniversalKbmBridge
 
                 default:
                     int btnCount = cfg?.CustomButtons?.Count ?? 0;
-                    Main.NewText($"Universal KB/M Bridge v0.6.1 | Mode={VirtualKbmEmitter.State.Mode} | CustomBtns={btnCount} | Hide={LauncherOverlaySuppressor.StatusSummary}", new Color(56, 189, 248));
+                    Main.NewText($"Universal KB/M Bridge v0.6.2 | Mode={VirtualKbmEmitter.State.Mode} | CustomBtns={btnCount} | Hide={LauncherOverlaySuppressor.StatusSummary}", new Color(56, 189, 248));
                     Main.NewText("Commands: /kbm [edit|add <Name> <Key> [size] [toggle]|rename <#> <Name>|resize <#|lmb|stick> <0.5-2.2>|bind <#> <Key>|del <#>|list]", new Color(148, 163, 184));
                     break;
             }
@@ -335,25 +347,12 @@ namespace UniversalKbmBridge
             string target = args[1].Trim().ToLowerInvariant();
             float clamped = Math.Clamp(scale, 0.50f, 2.20f);
 
-            switch (target)
+            if (target == "stick" || target == "wasd")
             {
-                case "lmb": cfg.LeftClickScale = clamped; InputRouter.SaveConfigNow(cfg); Main.NewText($"Resized LMB -> {clamped:0.00}x", new Color(110, 231, 183)); return;
-                case "rmb": cfg.RightClickScale = clamped; InputRouter.SaveConfigNow(cfg); Main.NewText($"Resized RMB -> {clamped:0.00}x", new Color(110, 231, 183)); return;
-                case "jmp":
-                case "jump": cfg.JumpScale = clamped; InputRouter.SaveConfigNow(cfg); Main.NewText($"Resized JMP -> {clamped:0.00}x", new Color(110, 231, 183)); return;
-                case "ctrl":
-                case "crouch": cfg.CrouchScale = clamped; InputRouter.SaveConfigNow(cfg); Main.NewText($"Resized CTRL -> {clamped:0.00}x", new Color(110, 231, 183)); return;
-                case "inv": cfg.InventoryScale = clamped; InputRouter.SaveConfigNow(cfg); Main.NewText($"Resized INV -> {clamped:0.00}x", new Color(110, 231, 183)); return;
-                case "set":
-                case "settings": cfg.SettingsScale = clamped; InputRouter.SaveConfigNow(cfg); Main.NewText($"Resized Settings (Gear) -> {clamped:0.00}x", new Color(110, 231, 183)); return;
-                case "kb":
-                case "keyboard": cfg.KeyboardScale = clamped; InputRouter.SaveConfigNow(cfg); Main.NewText($"Resized Floating KB -> {clamped:0.00}x", new Color(110, 231, 183)); return;
-                case "stick":
-                case "wasd":
-                    cfg.JoystickRadiusScale = Math.Clamp(0.130f * clamped, 0.07f, 0.24f);
-                    InputRouter.SaveConfigNow(cfg);
-                    Main.NewText($"Resized WASD Joystick -> {(int)(cfg.JoystickRadiusScale * 100f)}%", new Color(110, 231, 183));
-                    return;
+                cfg.JoystickRadiusScale = Math.Clamp(0.130f * clamped, 0.07f, 0.24f);
+                InputRouter.SaveConfigNow(cfg);
+                Main.NewText($"Resized Move Joystick -> {(int)(cfg.JoystickRadiusScale * 100f)}%", new Color(110, 231, 183));
+                return;
             }
 
             int idx = ResolveCustomIndex(cfg, target);
@@ -451,6 +450,15 @@ namespace UniversalKbmBridge
 
             if (int.TryParse(token, out int oneBased) && oneBased >= 1 && oneBased <= cfg.CustomButtons.Count)
                 return oneBased - 1;
+
+            for (int i = 0; i < cfg.CustomButtons.Count; i++)
+            {
+                CustomTouchButton b = cfg.CustomButtons[i];
+                if (b == null) continue;
+                if (token.Equals(b.Label, StringComparison.OrdinalIgnoreCase)
+                    || token.Equals(b.Binding, StringComparison.OrdinalIgnoreCase))
+                    return i;
+            }
 
             return -1;
         }
