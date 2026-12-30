@@ -197,28 +197,44 @@ namespace UniversalKbmBridge.UI
             {
                 if (!Main.ingameOptionsWindow && !Main.inFancyUI
                     && cfg.EnableTouchBridge && cfg.ShowVirtualButtons
-                    && cfg.VirtualButtonOpacity > 0.01f)
+                    && cfg.VirtualButtonOpacity > 0.01f
+                    && cfg.CustomButtons != null)
                 {
-                    float uiBaseR = Math.Max(26f, Main.screenHeight * cfg.ButtonRadiusScale);
-                    float uiOp = Math.Max(0.75f, cfg.VirtualButtonOpacity);
-                    bool roundUi = cfg.UseCircularButtons;
-
-                    if (Main.playerInventory && cfg.EnableInventoryButton)
+                    bool inInv = Main.playerInventory;
+                    bool inText = Main.drawingPlayerChat || Main.editSign || Main.editChest;
+                    if (inInv || inText)
                     {
-                        int rInvOpen = ScaledRadius(uiBaseR * 0.84f, cfg.InventoryScale);
-                        DrawTouchButton(sb, pixel, font, cfg.InventoryX, cfg.InventoryY, rInvOpen, "INV", "CLOSE", true, false, false, new Color(56, 189, 248), uiOp, roundUi, null);
-                    }
+                        float uiBaseR = Math.Max(26f, Main.screenHeight * cfg.ButtonRadiusScale);
+                        float uiOp = Math.Max(0.75f, cfg.VirtualButtonOpacity);
+                        bool roundUi = cfg.UseCircularButtons;
 
-                    if (Main.playerInventory && cfg.EnableSettingsButton)
-                    {
-                        int rSetOpen = ScaledRadius(uiBaseR * 0.84f, cfg.SettingsScale);
-                        DrawTouchButton(sb, pixel, font, cfg.SettingsX, cfg.SettingsY, rSetOpen, "SET", null, st.BtnSettingsActive, false, false, new Color(251, 191, 36), uiOp, roundUi, _gearIcon);
-                    }
+                        for (int i = 0; i < cfg.CustomButtons.Count; i++)
+                        {
+                            CustomTouchButton b = cfg.CustomButtons[i];
+                            if (b == null || !ProfileManager.TryParseBinding(b.Binding, out SpecialBindingKind kind, out _))
+                                continue;
 
-                    if ((Main.playerInventory || Main.drawingPlayerChat || Main.editSign || Main.editChest) && cfg.EnableKeyboardButton)
-                    {
-                        int rKbOpen = ScaledRadius(uiBaseR * 0.84f, cfg.KeyboardScale);
-                        DrawTouchButton(sb, pixel, font, cfg.KeyboardX, cfg.KeyboardY, rKbOpen, "KB", null, st.BtnKeyboardActive, false, false, new Color(56, 189, 248), uiOp, roundUi, _keyboardIcon);
+                            if (kind == SpecialBindingKind.Inventory && inInv)
+                            {
+                                int r = ScaledRadius(uiBaseR * 0.88f, b.Scale);
+                                string lbl = SafeLabel(b.Label, b.Binding, "INV");
+                                DrawTouchButton(sb, pixel, font, b.X, b.Y, r, lbl, "CLOSE", true, false, false, new Color(56, 189, 248), uiOp, roundUi, null);
+                            }
+                            else if (kind == SpecialBindingKind.OpenSettings && inInv)
+                            {
+                                int r = ScaledRadius(uiBaseR * 0.88f, b.Scale);
+                                string lbl = SafeLabel(b.Label, b.Binding, "SET");
+                                Color acc = ProfileManager.GetAccentColor(b.ColorIndex);
+                                DrawTouchButton(sb, pixel, font, b.X, b.Y, r, lbl, null, st.IsCustomActive(i) || st.BtnSettingsActive, false, false, acc, uiOp, roundUi, ResolveButtonIcon(b.Label, kind));
+                            }
+                            else if (kind == SpecialBindingKind.ShowKeyboard && (inInv || inText))
+                            {
+                                int r = ScaledRadius(uiBaseR * 0.88f, b.Scale);
+                                string lbl = SafeLabel(b.Label, b.Binding, "KB");
+                                Color acc = ProfileManager.GetAccentColor(b.ColorIndex);
+                                DrawTouchButton(sb, pixel, font, b.X, b.Y, r, lbl, null, st.IsCustomActive(i) || st.BtnKeyboardActive, false, false, acc, uiOp, roundUi, ResolveButtonIcon(b.Label, kind));
+                            }
+                        }
                     }
                 }
                 return true;
@@ -234,17 +250,15 @@ namespace UniversalKbmBridge.UI
             if (cfg.EnableTouchBridge && cfg.ShowQuickDock)
                 DrawQuickDock(sb, pixel, font, cfg, edit && InputRouter.SelectedEditTarget == 10);
 
-            // 3. Draw built-in Left WASD Joystick + Utility buttons (Settings Gear, Floating KB) + Core buttons + Unlimited Custom Buttons
+            // 3. Draw Editable Move Joystick + All Unified Touch Buttons
             if (!cfg.EnableTouchBridge)
                 return true;
 
-            bool showJoystick = ProfileManager.ShouldShowJoystick(cfg, st.Mode, edit);
-            bool showCore = ProfileManager.ShouldShowCoreButtons(cfg, st.Mode, edit);
-            bool showCustom = ProfileManager.ShouldShowCustomButtons(cfg, st.Mode, edit);
-            bool showUtility = cfg.ShowVirtualButtons && (cfg.EnableSettingsButton || cfg.EnableKeyboardButton);
+            bool showJoystick = edit || ProfileManager.ShouldShowJoystick(cfg, st.Mode, false);
+            bool showButtons = edit || ProfileManager.ShouldShowCoreButtons(cfg, st.Mode, false) || ProfileManager.ShouldShowCustomButtons(cfg, st.Mode, false);
             bool round = cfg.UseCircularButtons;
 
-            if ((showJoystick || showCore || showCustom || showUtility) && cfg.VirtualButtonOpacity > 0.01f)
+            if ((showJoystick || showButtons) && cfg.VirtualButtonOpacity > 0.01f)
             {
                 float opacity = edit ? Math.Max(0.88f, cfg.VirtualButtonOpacity) : cfg.VirtualButtonOpacity;
                 float baseRadius = Math.Max(26f, Main.screenHeight * cfg.ButtonRadiusScale);
@@ -252,41 +266,7 @@ namespace UniversalKbmBridge.UI
                 if (showJoystick)
                     DrawVirtualJoystick(sb, pixel, font, cfg, st, opacity, edit && InputRouter.SelectedEditTarget == 9);
 
-                if (showUtility)
-                {
-                    if (cfg.EnableSettingsButton)
-                    {
-                        int rSet = ScaledRadius(baseRadius * 0.84f, cfg.SettingsScale);
-                        DrawTouchButton(sb, pixel, font, cfg.SettingsX, cfg.SettingsY, rSet, "SET", edit ? "PAUSE" : null, st.BtnSettingsActive, false, edit && InputRouter.SelectedEditTarget == 6, new Color(251, 191, 36), opacity, round, _gearIcon);
-                    }
-
-                    if (cfg.EnableKeyboardButton)
-                    {
-                        int rKb = ScaledRadius(baseRadius * 0.84f, cfg.KeyboardScale);
-                        DrawTouchButton(sb, pixel, font, cfg.KeyboardX, cfg.KeyboardY, rKb, "KB", edit ? "IME" : null, st.BtnKeyboardActive, false, edit && InputRouter.SelectedEditTarget == 7, new Color(56, 189, 248), opacity, round, _keyboardIcon);
-                    }
-                }
-
-                if (showCore)
-                {
-                    if (cfg.EnableInventoryButton)
-                    {
-                        int rInv = ScaledRadius(baseRadius * 0.84f, cfg.InventoryScale);
-                        DrawTouchButton(sb, pixel, font, cfg.InventoryX, cfg.InventoryY, rInv, "INV", null, st.BtnInvActive, false, edit && InputRouter.SelectedEditTarget == 8, new Color(148, 163, 184), opacity, round, null);
-                    }
-
-                    DrawTouchButton(sb, pixel, font, cfg.LeftClickX, cfg.LeftClickY, ScaledRadius(baseRadius, cfg.LeftClickScale), "LMB", null, st.BtnLeftActive, false, edit && InputRouter.SelectedEditTarget == 0, new Color(16, 185, 129), opacity, round, null);
-                    DrawTouchButton(sb, pixel, font, cfg.RightClickX, cfg.RightClickY, ScaledRadius(baseRadius, cfg.RightClickScale), "RMB", null, st.BtnRightActive, false, edit && InputRouter.SelectedEditTarget == 1, new Color(245, 158, 11), opacity, round, null);
-                    DrawTouchButton(sb, pixel, font, cfg.JumpX, cfg.JumpY, ScaledRadius(baseRadius, cfg.JumpScale), "JMP", null, st.BtnJumpActive, false, edit && InputRouter.SelectedEditTarget == 2, new Color(56, 189, 248), opacity, round, null);
-
-                    if (cfg.EnableCrouchButton)
-                    {
-                        int rCrouch = ScaledRadius(baseRadius * 0.92f, cfg.CrouchScale);
-                        DrawTouchButton(sb, pixel, font, cfg.CrouchX, cfg.CrouchY, rCrouch, "CTRL", null, st.BtnCrouchActive, cfg.ToggleCrouch && InputRouter.CrouchToggleLatched, edit && InputRouter.SelectedEditTarget == 3, new Color(168, 85, 247), opacity, round, null);
-                    }
-                }
-
-                if (showCustom && cfg.CustomButtons != null)
+                if (showButtons && cfg.CustomButtons != null)
                 {
                     for (int i = 0; i < cfg.CustomButtons.Count; i++)
                     {
@@ -300,22 +280,20 @@ namespace UniversalKbmBridge.UI
                         bool latched = b.IsToggle && InputRouter.IsCustomToggleLatched(i);
                         bool selected = edit && InputRouter.SelectedEditTarget == (InputRouter.CustomTargetBase + i);
                         Color accent = ProfileManager.GetAccentColor(b.ColorIndex);
-                        Texture2D customIcon = null;
+                        Texture2D iconTex = null;
                         if (ProfileManager.TryParseBinding(b.Binding, out SpecialBindingKind kind, out _))
-                        {
-                            if (kind == SpecialBindingKind.OpenSettings) customIcon = _gearIcon;
-                            else if (kind == SpecialBindingKind.ShowKeyboard) customIcon = _keyboardIcon;
-                        }
+                            iconTex = ResolveButtonIcon(b.Label, kind);
 
-                        DrawTouchButton(sb, pixel, font, b.X, b.Y, r, lbl, sub, active, latched, selected, accent, opacity, round, customIcon);
+                        DrawTouchButton(sb, pixel, font, b.X, b.Y, r, lbl, sub, active, latched, selected, accent, opacity, round, iconTex);
                     }
                 }
             }
 
-            // 4. Draw Edit Studio Toolbar, Key Picker, or Rename Keyboard modal on top when in EDIT mode
+            // 4. Draw Edit Studio Toolbar (hidden while top-anchored Rename modal is active) & Modals
             if (edit)
             {
-                DrawEditToolbar(sb, pixel, font, cfg);
+                if (!InputRouter.RenameModalOpen)
+                    DrawEditToolbar(sb, pixel, font, cfg);
 
                 if (InputRouter.KeyPickerOpen)
                     DrawKeyPickerModal(sb, pixel, font, cfg);
@@ -324,6 +302,26 @@ namespace UniversalKbmBridge.UI
             }
 
             return true;
+        }
+
+        private static Texture2D ResolveButtonIcon(string label, SpecialBindingKind kind)
+        {
+            string trimmed = (label ?? string.Empty).Trim();
+            if (kind == SpecialBindingKind.OpenSettings)
+            {
+                if (string.IsNullOrEmpty(trimmed)
+                    || trimmed.Equals("SET", StringComparison.OrdinalIgnoreCase)
+                    || trimmed.Equals("SETTINGS", StringComparison.OrdinalIgnoreCase))
+                    return _gearIcon;
+            }
+            else if (kind == SpecialBindingKind.ShowKeyboard)
+            {
+                if (string.IsNullOrEmpty(trimmed)
+                    || trimmed.Equals("KB", StringComparison.OrdinalIgnoreCase)
+                    || trimmed.Equals("KEYB", StringComparison.OrdinalIgnoreCase))
+                    return _keyboardIcon;
+            }
+            return null;
         }
 
         private static int ScaledRadius(float baseRadius, float scale)
@@ -353,9 +351,9 @@ namespace UniversalKbmBridge.UI
                 Vector2.Zero,
                 infoScale);
 
-            bool canResize = InputRouter.SelectedEditTarget >= 0 && InputRouter.SelectedEditTarget != 10;
+            bool isStick = InputRouter.SelectedEditTarget == 9;
             bool isCustom = InputRouter.IsCustomTargetSelected;
-            bool canToggleMode = isCustom || InputRouter.SelectedEditTarget == 3;
+            bool canResize = isCustom || isStick;
 
             for (int i = 0; i < EditStudioLayout.ToolbarSlotCount; i++)
             {
@@ -367,9 +365,13 @@ namespace UniversalKbmBridge.UI
                     "ADD" => "+ ADD",
                     "SHP" => cfg.UseCircularButtons ? "ROUND" : "SQR",
                     "SNAP" => cfg.SnapToGrid ? "SNAP:ON" : "SNAP",
+                    "KEY" => isStick
+                        ? (cfg.JoystickOutputMode == 1 ? "ARROWS" : (cfg.JoystickOutputMode == 2 ? "TRIGS" : "WASD"))
+                        : "KEY",
                     "MODE" => isCustom && InputRouter.SelectedCustomIndex < cfg.CustomButtons.Count
                         ? (cfg.CustomButtons[InputRouter.SelectedCustomIndex].IsToggle ? "TOGGLE" : "HOLD")
-                        : (InputRouter.SelectedEditTarget == 3 ? (cfg.ToggleCrouch ? "TOGGLE" : "HOLD") : "MODE"),
+                        : (isStick ? (cfg.FloatingJoystick ? "FLOAT" : "FIXED") : "MODE"),
+                    "DEL" => isStick ? (cfg.EnableVirtualJoystick ? "HIDE" : "SHOW") : "DEL",
                     _ => id
                 };
 
@@ -377,8 +379,8 @@ namespace UniversalKbmBridge.UI
                 {
                     "ADD" or "SHP" or "SNAP" or "RST" or "DONE" => true,
                     "SZ-" or "SZ+" => canResize,
-                    "MODE" => canToggleMode,
-                    "KEY" or "NAME" or "CLR" or "DEL" => isCustom,
+                    "KEY" or "MODE" or "CLR" or "DEL" => isCustom || isStick,
+                    "NAME" => isCustom,
                     _ => true
                 };
 
@@ -441,16 +443,23 @@ namespace UniversalKbmBridge.UI
             Rectangle panel = EditStudioLayout.GetRenamePanelRect().ToScreenRect(sw, sh);
             DrawBox(sb, pixel, panel, new Color(8, 13, 24) * 0.96f, new Color(250, 204, 21), 2);
 
-            string header = "RENAME CUSTOM BUTTON (Max 8 chars)";
-            Utils.DrawBorderStringFourWay(sb, font, header, panel.X + 18f, panel.Y + 12f, new Color(250, 204, 21), Color.Black, Vector2.Zero, 0.78f);
+            string header = "RENAME BUTTON (Type on Android KB + Enter, or tap keys below — Max 8 chars)";
+            Utils.DrawBorderStringFourWay(sb, font, header, panel.X + 18f, panel.Y + 10f, new Color(250, 204, 21), Color.Black, Vector2.Zero, 0.74f);
 
-            // Live text preview box
-            var previewRect = new Rectangle(panel.X + 18, panel.Y + 48, panel.Width - 36, 46);
+            // Live text preview box (stays cleanly above Android soft keyboard; tap to re-open Android KB)
+            Rectangle previewRect = EditStudioLayout.GetRenamePreviewRect().ToScreenRect(sw, sh);
             DrawBox(sb, pixel, previewRect, new Color(15, 23, 42), new Color(56, 189, 248), 2);
             string draftText = InputRouter.RenameDraft + "_";
-            Utils.DrawBorderStringFourWay(sb, font, draftText, previewRect.X + 14f, previewRect.Y + 10f, Color.White, Color.Black, Vector2.Zero, 0.95f);
+            float previewScale = Math.Clamp(previewRect.Height / 44f, 0.85f, 1.35f);
+            Utils.DrawBorderStringFourWay(sb, font, draftText, previewRect.X + 16f, previewRect.Y + (previewRect.Height - font.LineSpacing * previewScale) * 0.5f + 2f, Color.White, Color.Black, Vector2.Zero, previewScale);
 
-            // 4x10 on-screen keyboard
+            // Primary action bar directly below preview (stays above Android soft keyboard!)
+            DrawPill(sb, pixel, font, EditStudioLayout.GetRenameCancelRect().ToScreenRect(sw, sh), "CANCEL", false, new Color(248, 113, 113), 0.92f, 0.74f);
+            DrawPill(sb, pixel, font, EditStudioLayout.GetRenameNativeKbRect().ToScreenRect(sw, sh), "ANDROID KB", true, new Color(56, 189, 248), 0.92f, 0.74f);
+            DrawPill(sb, pixel, font, EditStudioLayout.GetRenameSpaceRect().ToScreenRect(sw, sh), "SPACE", false, new Color(148, 163, 184), 0.92f, 0.74f);
+            DrawPill(sb, pixel, font, EditStudioLayout.GetRenameOkRect().ToScreenRect(sw, sh), "SAVE NAME", true, new Color(52, 211, 153), 0.96f, 0.74f);
+
+            // Built-in 4x10 touch keyboard backup directly below
             for (int r = 0; r < 4; r++)
             {
                 for (int c = 0; c < 10; c++)
@@ -461,10 +470,6 @@ namespace UniversalKbmBridge.UI
                     DrawPill(sb, pixel, font, kr, lbl, false, acc, 0.88f, 0.70f);
                 }
             }
-
-            DrawPill(sb, pixel, font, EditStudioLayout.GetRenameCancelRect().ToScreenRect(sw, sh), "CANCEL", false, new Color(248, 113, 113), 0.90f, 0.75f);
-            DrawPill(sb, pixel, font, EditStudioLayout.GetRenameSpaceRect().ToScreenRect(sw, sh), "SPACE", false, new Color(148, 163, 184), 0.90f, 0.75f);
-            DrawPill(sb, pixel, font, EditStudioLayout.GetRenameOkRect().ToScreenRect(sw, sh), "SAVE NAME", true, new Color(52, 211, 153), 0.95f, 0.75f);
         }
 
         private static void DrawVirtualJoystick(SpriteBatch sb, Texture2D pixel, DynamicSpriteFont font, BridgeConfig cfg, VirtualKbmState st, float opacity, bool selected)
@@ -477,29 +482,39 @@ namespace UniversalKbmBridge.UI
             int radiusPx = Math.Max(42, (int)(Main.screenHeight * cfg.JoystickRadiusScale));
             int knobRadiusPx = Math.Max(20, (int)(radiusPx * 0.42f));
 
+            bool hiddenStick = !cfg.EnableVirtualJoystick;
+            float effOpacity = hiddenStick ? 0.32f : opacity;
+            Color stickColor = ProfileManager.GetAccentColor(cfg.JoystickColorIndex);
+
             Color accent = selected
                 ? Color.White
                 : (InputRouter.LayoutEditMode
-                    ? new Color(250, 204, 21)
-                    : (st.JoystickActive ? new Color(56, 189, 248) : new Color(148, 163, 184)));
+                    ? (hiddenStick ? new Color(248, 113, 113) : new Color(250, 204, 21))
+                    : (st.JoystickActive ? stickColor : stickColor * 0.72f));
 
             var baseRect = new Rectangle(cx - radiusPx, cy - radiusPx, radiusPx * 2, radiusPx * 2);
             if (_circleDisc != null && _circleRing != null)
             {
-                sb.Draw(_circleDisc, baseRect, new Color(10, 16, 30) * (opacity * 0.55f));
-                sb.Draw(_circleRing, baseRect, accent * Math.Min(1f, opacity + 0.15f));
+                sb.Draw(_circleDisc, baseRect, new Color(10, 16, 30) * (effOpacity * 0.55f));
+                sb.Draw(_circleRing, baseRect, accent * Math.Min(1f, effOpacity + 0.15f));
+                if (selected)
+                {
+                    var halo = new Rectangle(baseRect.X - 5, baseRect.Y - 5, baseRect.Width + 10, baseRect.Height + 10);
+                    sb.Draw(_circleRing, halo, new Color(56, 189, 248));
+                }
             }
             else
             {
-                DrawBox(sb, pixel, baseRect, new Color(10, 16, 30) * (opacity * 0.55f), accent, selected ? 3 : 2);
+                DrawBox(sb, pixel, baseRect, new Color(10, 16, 30) * (effOpacity * 0.55f), accent, selected ? 3 : 2);
             }
 
             float hintScale = Math.Clamp(radiusPx / 160f, 0.54f, 0.82f);
             float hintOff = radiusPx * 0.68f;
-            DrawDirLabel(sb, font, "W", cx, cy - hintOff, st.KeyW, hintScale, opacity);
-            DrawDirLabel(sb, font, "S", cx, cy + hintOff, st.KeyS, hintScale, opacity);
-            DrawDirLabel(sb, font, "A", cx - hintOff, cy, st.KeyA, hintScale, opacity);
-            DrawDirLabel(sb, font, "D", cx + hintOff, cy, st.KeyD, hintScale, opacity);
+            bool useWasdLabels = cfg.JoystickOutputMode == 0;
+            DrawDirLabel(sb, font, useWasdLabels ? "W" : "^", cx, cy - hintOff, st.KeyW, hintScale, effOpacity);
+            DrawDirLabel(sb, font, useWasdLabels ? "S" : "v", cx, cy + hintOff, st.KeyS, hintScale, effOpacity);
+            DrawDirLabel(sb, font, useWasdLabels ? "A" : "<", cx - hintOff, cy, st.KeyA, hintScale, effOpacity);
+            DrawDirLabel(sb, font, useWasdLabels ? "D" : ">", cx + hintOff, cy, st.KeyD, hintScale, effOpacity);
 
             float maxTravel = radiusPx - knobRadiusPx * 0.55f;
             int kx = cx + (st.JoystickActive && !InputRouter.LayoutEditMode ? (int)(st.JoystickKnobX * maxTravel) : 0);
@@ -507,11 +522,11 @@ namespace UniversalKbmBridge.UI
             var knobRect = new Rectangle(kx - knobRadiusPx, ky - knobRadiusPx, knobRadiusPx * 2, knobRadiusPx * 2);
 
             Color knobFill = st.JoystickActive
-                ? new Color(56, 189, 248) * Math.Min(0.88f, opacity + 0.20f)
-                : new Color(30, 41, 59) * (opacity * 0.85f);
+                ? stickColor * Math.Min(0.88f, effOpacity + 0.20f)
+                : new Color(30, 41, 59) * (effOpacity * 0.85f);
             Color knobBorder = selected
-                ? new Color(56, 189, 248)
-                : (InputRouter.LayoutEditMode ? new Color(250, 204, 21) : (st.JoystickActive ? Color.White : new Color(56, 189, 248) * opacity));
+                ? stickColor
+                : (InputRouter.LayoutEditMode ? new Color(250, 204, 21) : (st.JoystickActive ? Color.White : stickColor * effOpacity));
 
             if (_circleDisc != null && _circleRing != null)
             {
@@ -522,6 +537,9 @@ namespace UniversalKbmBridge.UI
             {
                 sb.Draw(pixel, knobRect, knobFill);
             }
+
+            if (hiddenStick && InputRouter.LayoutEditMode)
+                DrawDirLabel(sb, font, "HIDDEN", cx, cy, false, 0.72f, 0.95f);
         }
 
         private static void DrawDirLabel(SpriteBatch sb, DynamicSpriteFont font, string text, float cx, float cy, bool active, float scale, float opacity)
