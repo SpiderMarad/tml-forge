@@ -58,9 +58,12 @@ namespace UniversalKbmBridge.Config
         [DefaultValue(false)]
         public bool ToggleCrouch;
 
-        // --- Custom Buttons (Add, Rename, Resize, Keybind in EDIT mode or here) ---
+        // --- Unified Editable Buttons (All controls: LMB, RMB, JMP, CTRL, INV, SET, KB, E, SHFT + custom) ---
         [DefaultValue(false)]
         public bool CustomButtonsSeeded;
+
+        [DefaultValue(false)]
+        public bool CoreButtonsMigrated;
 
         public List<CustomTouchButton> CustomButtons = new List<CustomTouchButton>();
 
@@ -71,12 +74,12 @@ namespace UniversalKbmBridge.Config
         [DefaultValue(true)]
         public bool FloatingJoystick;
 
-        [Range(0.06f, 0.42f)]
+        [Range(0.06f, 0.94f)]
         [Increment(0.01f)]
         [DefaultValue(0.175f)]
         public float JoystickX;
 
-        [Range(0.45f, 0.92f)]
+        [Range(0.14f, 0.92f)]
         [Increment(0.01f)]
         [DefaultValue(0.765f)]
         public float JoystickY;
@@ -90,6 +93,15 @@ namespace UniversalKbmBridge.Config
         [Increment(0.02f)]
         [DefaultValue(0.18f)]
         public float JoystickDeadzone;
+
+        // 0 = WASD + Triggers, 1 = Arrow Keys + Triggers, 2 = Terraria Triggers Only
+        [Range(0, 2)]
+        [DefaultValue(0)]
+        public int JoystickOutputMode;
+
+        [Range(0, 7)]
+        [DefaultValue(0)]
+        public int JoystickColorIndex;
 
         [DefaultValue(true)]
         public bool EnableTouchHotbar;
@@ -345,13 +357,50 @@ namespace UniversalKbmBridge.Config
             if (CustomButtons == null)
                 CustomButtons = new List<CustomTouchButton>();
 
-            if (!CustomButtonsSeeded)
+            if (!CoreButtonsMigrated)
             {
-                if (CustomButtons.Count == 0)
+                static float SafePos(float v, float fallback) => (v >= 0.03f && v <= 0.97f) ? v : fallback;
+                static float SafeScale(float v, float fallback) => (v >= 0.45f && v <= 2.25f) ? v : fallback;
+
+                var migrated = new List<CustomTouchButton>(12)
                 {
-                    CustomButtons.Add(new CustomTouchButton("E", "E", false, 0.795f, 0.720f, 1.0f, 0));
-                    CustomButtons.Add(new CustomTouchButton("SHFT", "LeftShift", true, 0.685f, 0.755f, 1.0f, 1));
+                    new CustomTouchButton("LMB", "LMB", false, SafePos(LeftClickX, 0.905f), SafePos(LeftClickY, 0.775f), SafeScale(LeftClickScale, 1.0f), 5),
+                    new CustomTouchButton("RMB", "RMB", false, SafePos(RightClickX, 0.795f), SafePos(RightClickY, 0.895f), SafeScale(RightClickScale, 1.0f), 3),
+                    new CustomTouchButton("JMP", "Jump", false, SafePos(JumpX, 0.935f), SafePos(JumpY, 0.565f), SafeScale(JumpScale, 1.0f), 0)
+                };
+
+                if (EnableCrouchButton)
+                    migrated.Add(new CustomTouchButton("CTRL", "LeftControl", ToggleCrouch, SafePos(CrouchX, 0.685f), SafePos(CrouchY, 0.915f), SafeScale(CrouchScale, 1.0f), 4));
+
+                if (EnableInventoryButton)
+                    migrated.Add(new CustomTouchButton("INV", "Inventory", false, SafePos(InventoryX, 0.085f), SafePos(InventoryY, 0.545f), SafeScale(InventoryScale, 1.0f), 0));
+
+                if (EnableSettingsButton)
+                    migrated.Add(new CustomTouchButton("SET", "Settings", false, SafePos(SettingsX, 0.068f), SafePos(SettingsY, 0.335f), SafeScale(SettingsScale, 0.85f), 6));
+
+                if (EnableKeyboardButton)
+                    migrated.Add(new CustomTouchButton("KB", "Keyboard", false, SafePos(KeyboardX, 0.155f), SafePos(KeyboardY, 0.335f), SafeScale(KeyboardScale, 0.85f), 0));
+
+                if (!CustomButtonsSeeded && CustomButtons.Count == 0)
+                {
+                    migrated.Add(new CustomTouchButton("E", "E", false, 0.795f, 0.720f, 1.0f, 0));
+                    migrated.Add(new CustomTouchButton("SHFT", "LeftShift", true, 0.685f, 0.755f, 1.0f, 1));
                 }
+                else
+                {
+                    for (int i = 0; i < CustomButtons.Count; i++)
+                    {
+                        if (CustomButtons[i] != null)
+                            migrated.Add(CustomButtons[i]);
+                    }
+                }
+
+                CustomButtons = migrated;
+                CustomButtonsSeeded = true;
+                CoreButtonsMigrated = true;
+            }
+            else if (!CustomButtonsSeeded)
+            {
                 CustomButtonsSeeded = true;
             }
         }
