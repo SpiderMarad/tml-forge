@@ -197,11 +197,11 @@ namespace UniversalKbmBridge.Core
                     MonoModHooks.Add(kbGetState1, new Func<Func<PlayerIndex, KeyboardState>, PlayerIndex, KeyboardState>(Hook_KeyboardGetState1));
 
                 _hooksRegistered = true;
-                logger?.Info("UniversalKbmBridge v0.6.1: Registered latched Mouse & Keyboard virtual emitter hooks.");
+                logger?.Info("UniversalKbmBridge v0.6.2: Registered latched Mouse & Keyboard virtual emitter hooks.");
             }
             catch (Exception ex)
             {
-                logger?.Error($"UniversalKbmBridge v0.6.1: Failed to register emitter hooks: {ex}");
+                logger?.Error($"UniversalKbmBridge v0.6.2: Failed to register emitter hooks: {ex}");
             }
         }
 
@@ -702,10 +702,23 @@ namespace UniversalKbmBridge.Core
 
                 if (injectGameplayKeys)
                 {
-                    AddKey(_state.KeyW, Keys.W);
-                    AddKey(_state.KeyA, Keys.A);
-                    AddKey(_state.KeyS, Keys.S);
-                    AddKey(_state.KeyD, Keys.D);
+                    int stickMode = _state.JoystickActive ? cfg.JoystickOutputMode : 0;
+                    if (stickMode == 0)
+                    {
+                        AddKey(_state.KeyW, Keys.W);
+                        AddKey(_state.KeyA, Keys.A);
+                        AddKey(_state.KeyS, Keys.S);
+                        AddKey(_state.KeyD, Keys.D);
+                    }
+                    else if (stickMode == 1)
+                    {
+                        AddKey(_state.KeyW, Keys.Up);
+                        AddKey(_state.KeyA, Keys.Left);
+                        AddKey(_state.KeyS, Keys.Down);
+                        AddKey(_state.KeyD, Keys.Right);
+                    }
+                    // stickMode == 2: Terraria Triggers only (no raw keyboard WASD/Arrow keys injected)
+
                     AddKey(_state.KeySpace, Keys.Space);
                     AddKey(_state.KeyCrouch, Keys.LeftControl);
                     AddKey(_state.KeyInteract, Keys.E);
