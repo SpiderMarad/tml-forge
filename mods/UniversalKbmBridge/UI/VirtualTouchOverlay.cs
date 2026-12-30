@@ -133,7 +133,6 @@ namespace UniversalKbmBridge.UI
 
                         int r = ScaledRadius(baseRadius * 0.88f, b.Scale);
                         string lbl = SafeLabel(b.Label, b.Binding, $"B{i + 1}");
-                        string sub = edit ? ProfileManager.ShortLabelForBinding(b.Binding) : null;
                         bool active = st.IsCustomActive(i);
                         bool latched = b.IsToggle && InputRouter.IsCustomToggleLatched(i);
                         bool selected = edit && InputRouter.SelectedEditTarget == (InputRouter.CustomTargetBase + i);
@@ -141,11 +140,22 @@ namespace UniversalKbmBridge.UI
 
                         ProfileManager.TryParseBinding(b.Binding, out SpecialBindingKind kind, out _);
                         Texture2D iconTex = OverlayIcons.ResolveForButton(b.Icon, b.Label, kind);
+                        string sub = edit
+                            ? ProfileManager.ShortLabelForBinding(b.Binding)
+                            : ((iconTex != null && cfg.ShowMiniLabelWithIcon) ? lbl : null);
 
                         DrawTouchButton(sb, pixel, font, b.X, b.Y, r, lbl, sub, active, latched, selected, edit, accent, opacity, round, iconTex);
                     }
                 }
             }
+
+            // 3b. Draw Live Sensitivity Mini-Panel (from Quick Dock -> SENS)
+            if (!edit && InputRouter.SensPanelOpen)
+                DrawSensMiniPanel(sb, pixel, font, cfg);
+
+            // 3c. Draw Hold-and-Swipe Radial Wheel Overlay
+            if (!edit && InputRouter.RadialOpen)
+                DrawRadialWheel(sb, pixel, font, cfg);
 
             // 4. Draw Edit Studio Frosted-Glass Toolbar & Modals
             if (edit)
@@ -175,16 +185,36 @@ namespace UniversalKbmBridge.UI
             int sh = Main.screenHeight;
             Rectangle panel = EditStudioLayout.GetToolbarPanelRect().ToScreenRect(sw, sh);
 
-            OverlayTheme.DrawGlassPanel(sb, pixel, panel, new Color(9, 15, 29) * 0.93f, new Color(250, 204, 21) * 0.85f, 16);
+            OverlayTheme.DrawGlassPanel(sb, pixel, panel, new Color(9, 15, 29) * 0.94f, new Color(250, 204, 21) * 0.85f, 16);
 
-            // Top-right 2-tap RESET pill
-            Rectangle rstRect = EditStudioLayout.GetToolbarResetRect().ToScreenRect(sw, sh);
-            OverlayTheme.DrawCapsulePill(sb, pixel, font, rstRect, "RESET", false, new Color(251, 146, 60), 0.92f, 0.68f);
+            // Top-right 5 utility pills: P1/P2/P3 | SNAP | COPY | PASTE | RST
+            Rectangle firstHdr = EditStudioLayout.GetHeaderPillRect(0).ToScreenRect(sw, sh);
+            for (int h = 0; h < EditStudioLayout.HeaderPillCount; h++)
+            {
+                string hid = EditStudioLayout.HeaderPillIds[h];
+                Rectangle hr = EditStudioLayout.GetHeaderPillRect(h).ToScreenRect(sw, sh);
+                string hLabel = hid switch
+                {
+                    "SLOT" => LayoutShareCodec.GetSlotShortTag(cfg.ActiveLayoutSlot),
+                    "SNAP" => cfg.SnapToGrid ? "SNAP" : "FREE",
+                    _ => hid
+                };
+                Color hAcc = hid switch
+                {
+                    "SLOT" => new Color(56, 189, 248),
+                    "SNAP" => cfg.SnapToGrid ? new Color(52, 211, 153) : new Color(148, 163, 184),
+                    "COPY" => new Color(250, 204, 21),
+                    "PASTE" => new Color(168, 85, 247),
+                    _ => new Color(251, 146, 60)
+                };
+                bool hActive = (hid == "SLOT") || (hid == "SNAP" && cfg.SnapToGrid);
+                OverlayTheme.DrawCapsulePill(sb, pixel, font, hr, hLabel, hActive, hAcc, 0.92f, 0.66f);
+            }
 
             string info = InputRouter.GetSelectedTargetSummary(cfg);
-            float infoScale = 0.82f;
+            float infoScale = 0.80f;
             Vector2 isz = font.MeasureString(info) * infoScale;
-            float maxInfoW = Math.Max(80f, rstRect.X - panel.X - 28f);
+            float maxInfoW = Math.Max(80f, firstHdr.X - panel.X - 24f);
             if (isz.X > maxInfoW)
             {
                 infoScale *= maxInfoW / Math.Max(1f, isz.X);
@@ -194,8 +224,8 @@ namespace UniversalKbmBridge.UI
                 sb,
                 font,
                 info,
-                panel.X + 18f,
-                panel.Y + 11f,
+                panel.X + 16f,
+                panel.Y + 12f,
                 new Color(253, 224, 71),
                 Color.Black,
                 Vector2.Zero,
@@ -213,8 +243,10 @@ namespace UniversalKbmBridge.UI
                 string label = id switch
                 {
                     "ADD" => "+ ADD",
-                    "SHP" => cfg.UseCircularButtons ? "ROUND" : "SQUIRCLE",
-                    "SNAP" => cfg.SnapToGrid ? "SNAP:ON" : "SNAP",
+                    "SHP" => cfg.UseCircularButtons ? "ROUND" : "SQRCLE",
+                    "LBL" => cfg.ShowMiniLabelWithIcon ? "LBL:ON" : "LBL",
+                    "OP-" => $"OP- {(int)(cfg.VirtualButtonOpacity * 100f)}%",
+                    "OP+" => "OP+",
                     "KEY" => isStick
                         ? (cfg.JoystickOutputMode == 1 ? "ARROWS" : (cfg.JoystickOutputMode == 2 ? "TRIGS" : "WASD"))
                         : "KEY",
@@ -227,7 +259,7 @@ namespace UniversalKbmBridge.UI
 
                 bool enabled = id switch
                 {
-                    "ADD" or "SHP" or "SNAP" or "DONE" => true,
+                    "ADD" or "SHP" or "LBL" or "OP-" or "OP+" or "DONE" => true,
                     "SZ-" or "SZ+" => canResize,
                     "KEY" or "MODE" or "CLR" or "DEL" => isCustom || isStick,
                     "NAME" or "ICON" => isCustom,
@@ -239,7 +271,7 @@ namespace UniversalKbmBridge.UI
                     "ADD" => new Color(52, 211, 153),
                     "DONE" => new Color(56, 189, 248),
                     "DEL" => new Color(248, 113, 113),
-                    "SHP" or "SNAP" => new Color(56, 189, 248),
+                    "SHP" or "LBL" => new Color(56, 189, 248),
                     "KEY" or "NAME" or "ICON" => new Color(250, 204, 21),
                     _ => new Color(160, 174, 192)
                 };
@@ -251,10 +283,126 @@ namespace UniversalKbmBridge.UI
                     || (id == "ICON" && InputRouter.IconPickerOpen)
                     || (id == "NAME" && InputRouter.RenameModalOpen)
                     || (id == "SHP" && cfg.UseCircularButtons)
-                    || (id == "SNAP" && cfg.SnapToGrid)
+                    || (id == "LBL" && cfg.ShowMiniLabelWithIcon)
                     || id == "DONE";
-                OverlayTheme.DrawCapsulePill(sb, pixel, font, r, label, highlight, accent, enabled ? 0.92f : 0.45f, 0.74f);
+                OverlayTheme.DrawCapsulePill(sb, pixel, font, r, label, highlight, accent, enabled ? 0.92f : 0.45f, 0.72f);
             }
+        }
+
+        private static void DrawSensMiniPanel(SpriteBatch sb, Texture2D pixel, DynamicSpriteFont font, BridgeConfig cfg)
+        {
+            int sw = Main.screenWidth;
+            int sh = Main.screenHeight;
+            NormRect panelN = EditStudioLayout.GetSensPanelRect(cfg.QuickDockX, cfg.QuickDockY);
+            Rectangle panel = panelN.ToScreenRect(sw, sh);
+
+            OverlayTheme.DrawGlassPanel(sb, pixel, panel, new Color(8, 14, 28) * 0.94f, new Color(56, 189, 248) * 0.90f, 16);
+            Utils.DrawBorderStringFourWay(sb, font, "CAMERA & SENSITIVITY", panel.X + 16f, panel.Y + 12f, new Color(56, 189, 248), Color.Black, Vector2.Zero, 0.80f);
+            OverlayTheme.DrawCapsulePill(sb, pixel, font, EditStudioLayout.GetSensCloseRect(panelN).ToScreenRect(sw, sh), "X", false, new Color(248, 113, 113), 0.92f, 0.72f);
+
+            string[] rowNames = new[] { "Look Speed", "Vertical Y", "Turn Cap" };
+            string[] rowVals = new[]
+            {
+                $"{cfg.TouchLookSensitivity:0.00}x",
+                $"{cfg.VerticalSensitivityMultiplier:0.00}x",
+                $"{cfg.MaxTurnPixelsPerFrame}px"
+            };
+
+            for (int r = 0; r < 3; r++)
+            {
+                Rectangle minusR = EditStudioLayout.GetSensRowMinusRect(panelN, r).ToScreenRect(sw, sh);
+                Rectangle plusR = EditStudioLayout.GetSensRowPlusRect(panelN, r).ToScreenRect(sw, sh);
+
+                float rowCy = minusR.Y + minusR.Height * 0.5f;
+                Vector2 nsz = font.MeasureString(rowNames[r]) * 0.76f;
+                Utils.DrawBorderStringFourWay(sb, font, rowNames[r], panel.X + 16f, rowCy - nsz.Y * 0.5f + 2f, Color.White, Color.Black, Vector2.Zero, 0.76f);
+
+                OverlayTheme.DrawCapsulePill(sb, pixel, font, minusR, "-", false, new Color(56, 189, 248), 0.92f, 0.92f);
+
+                float midX = (minusR.Right + plusR.X) * 0.5f;
+                Vector2 vsz = font.MeasureString(rowVals[r]) * 0.78f;
+                Utils.DrawBorderStringFourWay(sb, font, rowVals[r], midX - vsz.X * 0.5f, rowCy - vsz.Y * 0.5f + 2f, new Color(110, 231, 183), Color.Black, Vector2.Zero, 0.78f);
+
+                OverlayTheme.DrawCapsulePill(sb, pixel, font, plusR, "+", false, new Color(52, 211, 153), 0.92f, 0.92f);
+            }
+
+            OverlayTheme.DrawCapsulePill(sb, pixel, font, EditStudioLayout.GetSensAccelRect(panelN).ToScreenRect(sw, sh),
+                cfg.EnableLookAcceleration ? "ACCEL: ON" : "ACCEL: OFF", cfg.EnableLookAcceleration, new Color(52, 211, 153), 0.92f, 0.70f, showStatusDot: true);
+
+            OverlayTheme.DrawCapsulePill(sb, pixel, font, EditStudioLayout.GetSensInvertYRect(panelN).ToScreenRect(sw, sh),
+                cfg.InvertY ? "INV-Y: ON" : "INV-Y: OFF", cfg.InvertY, new Color(250, 204, 21), 0.92f, 0.70f, showStatusDot: true);
+        }
+
+        private static void DrawRadialWheel(SpriteBatch sb, Texture2D pixel, DynamicSpriteFont font, BridgeConfig cfg)
+        {
+            if (cfg?.RadialSlices == null || cfg.RadialSlices.Count == 0)
+                return;
+
+            int sw = Main.screenWidth;
+            int sh = Main.screenHeight;
+            int cx = (int)(InputRouter.RadialOriginNormX * sw);
+            int cy = (int)(InputRouter.RadialOriginNormY * sh);
+            int outerR = Math.Max(110, (int)(sh * 0.195f));
+            int hubR = Math.Max(36, (int)(outerR * 0.34f));
+            int itemR = Math.Max(26, (int)(outerR * 0.25f));
+            float orbitR = outerR * 0.68f;
+
+            // Frosted outer wheel ring backdrop
+            OverlayTheme.DrawButtonShell(sb, pixel, cx, cy, outerR, true, false, false, false, false, new Color(56, 189, 248), 0.84f);
+
+            int count = Math.Clamp(cfg.RadialSlices.Count, 1, 8);
+            float sector = (2f * MathF.PI) / count;
+            int hovered = InputRouter.RadialHoveredIndex;
+
+            for (int i = 0; i < count; i++)
+            {
+                RadialSlice slice = cfg.RadialSlices[i];
+                if (slice == null) continue;
+
+                float ang = -MathF.PI * 0.5f + i * sector;
+                int sx = cx + (int)(MathF.Cos(ang) * orbitR);
+                int sy = cy + (int)(MathF.Sin(ang) * orbitR);
+                bool isHov = i == hovered;
+                Color acc = ProfileManager.GetAccentColor(slice.ColorIndex);
+
+                int rDraw = isHov ? (int)(itemR * 1.16f) : itemR;
+                OverlayTheme.DrawButtonShell(sb, pixel, sx, sy, rDraw, true, isHov, false, isHov, false, acc, isHov ? 0.96f : 0.82f);
+
+                ProfileManager.TryParseBinding(slice.Binding, out SpecialBindingKind kind, out _);
+                Texture2D iconTex = OverlayIcons.ResolveForButton(slice.Icon, slice.Label, kind);
+                string lbl = SafeLabel(slice.Label, slice.Binding, $"S{i + 1}");
+
+                if (iconTex != null)
+                {
+                    float maxIcon = rDraw * 1.05f;
+                    float aspect = iconTex.Width / (float)Math.Max(1, iconTex.Height);
+                    int iw = aspect >= 1f ? (int)maxIcon : (int)(maxIcon * aspect);
+                    int ih = aspect >= 1f ? (int)(maxIcon / aspect) : (int)maxIcon;
+                    int iy = sy - ih / 2 - (int)(rDraw * 0.14f);
+                    sb.Draw(iconTex, new Rectangle(sx - iw / 2 + 1, iy + 1, iw, ih), Color.Black * 0.65f);
+                    sb.Draw(iconTex, new Rectangle(sx - iw / 2, iy, iw, ih), isHov ? Color.White : Color.Lerp(acc, Color.White, 0.25f));
+
+                    float subScale = Math.Clamp(rDraw / 64f, 0.48f, 0.72f);
+                    Vector2 ssz = font.MeasureString(lbl) * subScale;
+                    Utils.DrawBorderStringFourWay(sb, font, lbl, sx - ssz.X * 0.5f, sy + rDraw - ssz.Y - 4f, Color.White, Color.Black, Vector2.Zero, subScale);
+                }
+                else
+                {
+                    float tScale = Math.Clamp(rDraw / 44f, 0.56f, 0.92f);
+                    Vector2 tsz = font.MeasureString(lbl) * tScale;
+                    Utils.DrawBorderStringFourWay(sb, font, lbl, sx - tsz.X * 0.5f, sy - tsz.Y * 0.5f + 2f, isHov ? Color.White : acc, Color.Black, Vector2.Zero, tScale);
+                }
+            }
+
+            // Center hub showing hovered slice or CANCEL
+            string hubText = (hovered >= 0 && hovered < count && cfg.RadialSlices[hovered] != null)
+                ? SafeLabel(cfg.RadialSlices[hovered].Label, cfg.RadialSlices[hovered].Binding, "GO")
+                : "CANCEL";
+            Color hubAcc = hovered >= 0 ? new Color(52, 211, 153) : new Color(148, 163, 184);
+            OverlayTheme.DrawButtonShell(sb, pixel, cx, cy, hubR, true, hovered >= 0, false, false, false, hubAcc, 0.92f);
+            float hScale = Math.Clamp(hubR / 62f, 0.54f, 0.84f);
+            Vector2 hsz = font.MeasureString(hubText) * hScale;
+            Utils.DrawBorderStringFourWay(sb, font, hubText, cx - hsz.X * 0.5f, cy - hsz.Y * 0.5f + 2f, hovered >= 0 ? Color.White : hubAcc, Color.Black, Vector2.Zero, hScale);
         }
 
         private static void DrawKeyPickerModal(SpriteBatch sb, Texture2D pixel, DynamicSpriteFont font, BridgeConfig cfg)
@@ -301,7 +449,7 @@ namespace UniversalKbmBridge.UI
             string curIcon = btn?.Icon ?? "";
             Color btnAccent = btn != null ? ProfileManager.GetAccentColor(btn.ColorIndex) : new Color(56, 189, 248);
 
-            string title = "CHOOSE BUTTON ICON  (18 Crisp Vector Icons — Works Better Than Font Emojis)";
+            string title = "CHOOSE BUTTON ICON  (29 Crisp Vector Icons — Zero Font ** Fallbacks)";
             Utils.DrawBorderStringFourWay(sb, font, title, panel.X + 18f, panel.Y + 13f, new Color(253, 224, 71), Color.Black, Vector2.Zero, 0.80f);
 
             Rectangle closeR = EditStudioLayout.GetIconPickerCloseRect().ToScreenRect(sw, sh);
@@ -499,16 +647,19 @@ namespace UniversalKbmBridge.UI
             int subH = Math.Max(36, (int)(Main.screenHeight * 0.038f));
             float rowNormY = cfg.QuickDockY > 0.78f ? (cfg.QuickDockY - 0.052f) : (cfg.QuickDockY + 0.072f);
             int rowY = (int)(rowNormY * Main.screenHeight) - subH / 2;
+            float baseCx = Math.Clamp(cfg.QuickDockX, 0.16f, 0.84f);
 
-            int x1 = (int)((cfg.QuickDockX - 0.093f) * Main.screenWidth) - subW / 2;
-            int x2 = (int)((cfg.QuickDockX - 0.031f) * Main.screenWidth) - subW / 2;
-            int x3 = (int)((cfg.QuickDockX + 0.031f) * Main.screenWidth) - subW / 2;
-            int x4 = (int)((cfg.QuickDockX + 0.093f) * Main.screenWidth) - subW / 2;
+            int x1 = (int)((baseCx - 0.124f) * Main.screenWidth) - subW / 2;
+            int x2 = (int)((baseCx - 0.062f) * Main.screenWidth) - subW / 2;
+            int x3 = (int)(baseCx * Main.screenWidth) - subW / 2;
+            int x4 = (int)((baseCx + 0.062f) * Main.screenWidth) - subW / 2;
+            int x5 = (int)((baseCx + 0.124f) * Main.screenWidth) - subW / 2;
 
             OverlayTheme.DrawCapsulePill(sb, pixel, font, new Rectangle(x1, rowY, subW, subH), "EDIT", InputRouter.LayoutEditMode, new Color(250, 204, 21), 0.88f, 0.74f, showStatusDot: true);
-            OverlayTheme.DrawCapsulePill(sb, pixel, font, new Rectangle(x2, rowY, subW, subH), "HUD", LiveInputHud.Visible, new Color(56, 189, 248), 0.88f, 0.74f, showStatusDot: true);
-            OverlayTheme.DrawCapsulePill(sb, pixel, font, new Rectangle(x3, rowY, subW, subH), "LOCK", VirtualKbmEmitter.IsLockLatched, new Color(251, 146, 60), 0.88f, 0.74f, showStatusDot: true);
-            OverlayTheme.DrawCapsulePill(sb, pixel, font, new Rectangle(x4, rowY, subW, subH), "HIDE", cfg.AutoHideLauncherOverlay || cfg.LockPcHudOnTouch, new Color(16, 185, 129), 0.88f, 0.74f, showStatusDot: true);
+            OverlayTheme.DrawCapsulePill(sb, pixel, font, new Rectangle(x2, rowY, subW, subH), "SENS", InputRouter.SensPanelOpen, new Color(168, 85, 247), 0.88f, 0.74f, showStatusDot: true);
+            OverlayTheme.DrawCapsulePill(sb, pixel, font, new Rectangle(x3, rowY, subW, subH), "HUD", LiveInputHud.Visible, new Color(56, 189, 248), 0.88f, 0.74f, showStatusDot: true);
+            OverlayTheme.DrawCapsulePill(sb, pixel, font, new Rectangle(x4, rowY, subW, subH), "LOCK", VirtualKbmEmitter.IsLockLatched, new Color(251, 146, 60), 0.88f, 0.74f, showStatusDot: true);
+            OverlayTheme.DrawCapsulePill(sb, pixel, font, new Rectangle(x5, rowY, subW, subH), "HIDE", cfg.AutoHideLauncherOverlay || cfg.LockPcHudOnTouch, new Color(16, 185, 129), 0.88f, 0.74f, showStatusDot: true);
         }
 
         private static void DrawTouchButton(
