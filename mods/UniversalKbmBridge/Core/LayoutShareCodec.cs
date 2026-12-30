@@ -212,7 +212,7 @@ namespace UniversalKbmBridge.Core
             cfg.JoystickOutputMode = PI(h[13], 0, 0, 2);
             cfg.JoystickColorIndex = PI(h[14], 0, 0, 7);
             if (h.Length >= 16)
-                cfg.VisualStyle = (BridgeVisualStyle)PI(h[15], 0, 0, 2);
+                cfg.VisualStyle = (BridgeVisualStyle)PI(h[15], 0, 0, 3);
 
             cfg.CustomButtons = newButtons;
             cfg.CustomButtonsSeeded = true;
