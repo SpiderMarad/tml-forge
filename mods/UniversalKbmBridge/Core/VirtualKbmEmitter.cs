@@ -64,6 +64,8 @@ namespace UniversalKbmBridge.Core
         private static bool _weAssertedMana;
         private static bool _weAssertedBuff;
         private static bool _weAssertedSmart;
+        private static readonly HashSet<string> _weAssertedModKeys = new HashSet<string>(StringComparer.Ordinal);
+        private static readonly List<string> _modKeysToRelease = new List<string>(8);
 
         // 120Hz pump throttle (ensures TouchPanel is polled once per draw/update frame)
         private static long _lastPumpTicks;
@@ -197,16 +199,17 @@ namespace UniversalKbmBridge.Core
                     MonoModHooks.Add(kbGetState1, new Func<Func<PlayerIndex, KeyboardState>, PlayerIndex, KeyboardState>(Hook_KeyboardGetState1));
 
                 _hooksRegistered = true;
-                logger?.Info("UniversalKbmBridge v0.7.3: Registered latched Mouse & Keyboard virtual emitter hooks.");
+                logger?.Info("UniversalKbmBridge v0.8.0: Registered latched Mouse & Keyboard virtual emitter hooks.");
             }
             catch (Exception ex)
             {
-                logger?.Error($"UniversalKbmBridge v0.7.3: Failed to register emitter hooks: {ex}");
+                logger?.Error($"UniversalKbmBridge v0.8.0: Failed to register emitter hooks: {ex}");
             }
         }
 
         public static void Unload()
         {
+            AndroidGyroProvider.Stop();
             _hooksRegistered = false;
             _tvProbed = false;
             _tvActiveProp = null;
@@ -235,6 +238,8 @@ namespace UniversalKbmBridge.Core
             _weAssertedJump = _weAssertedW = _weAssertedS = _weAssertedA = _weAssertedD = false;
             _weAssertedMouseLeft = _weAssertedMouseRight = false;
             _weAssertedGrapple = _weAssertedMount = _weAssertedHeal = _weAssertedMana = _weAssertedBuff = _weAssertedSmart = false;
+            _weAssertedModKeys.Clear();
+            _modKeysToRelease.Clear();
             _lastPumpTicks = 0;
             _keepAliveFlip = false;
             _lastKeepAliveGameTick = 0;
@@ -416,6 +421,52 @@ namespace UniversalKbmBridge.Core
             bool assert2DClicks = _state.Mode != BridgeMode.RelativeLock;
             SyncTrigger(ref _weAssertedMouseLeft, assert2DClicks && _state.MouseLeft, v => cur.MouseLeft = v);
             SyncTrigger(ref _weAssertedMouseRight, assert2DClicks && _state.MouseRight, v => cur.MouseRight = v);
+
+            // Apply auto-discovered ModKeybinds directly to PlayerInput.Triggers (Current / JustPressed / JustReleased)
+            SyncModKeybinds(_state.ExtraModKeybinds);
+        }
+
+        private static void SyncModKeybinds(List<string> desired)
+        {
+            TriggersPack pack = PlayerInput.Triggers;
+            if (pack == null)
+                return;
+
+            _modKeysToRelease.Clear();
+            foreach (string held in _weAssertedModKeys)
+            {
+                if (desired == null || !desired.Contains(held))
+                    _modKeysToRelease.Add(held);
+            }
+
+            for (int i = 0; i < _modKeysToRelease.Count; i++)
+            {
+                string key = _modKeysToRelease[i];
+                _weAssertedModKeys.Remove(key);
+                if (pack.Current.KeyStatus.ContainsKey(key))
+                {
+                    bool wasDown = pack.Old.KeyStatus.TryGetValue(key, out bool o) && o;
+                    pack.Current.KeyStatus[key] = false;
+                    pack.JustPressed.KeyStatus[key] = false;
+                    pack.JustReleased.KeyStatus[key] = wasDown;
+                }
+            }
+
+            if (desired == null || desired.Count == 0)
+                return;
+
+            for (int i = 0; i < desired.Count; i++)
+            {
+                string key = desired[i];
+                if (string.IsNullOrEmpty(key) || !pack.Current.KeyStatus.ContainsKey(key))
+                    continue;
+
+                bool wasDown = pack.Old.KeyStatus.TryGetValue(key, out bool o) && o;
+                pack.Current.KeyStatus[key] = true;
+                pack.JustPressed.KeyStatus[key] = !wasDown;
+                pack.JustReleased.KeyStatus[key] = false;
+                _weAssertedModKeys.Add(key);
+            }
         }
 
         private static void SyncTrigger(ref bool weAsserted, bool desired, Action<bool> setter)
@@ -448,6 +499,8 @@ namespace UniversalKbmBridge.Core
             if (_weAssertedMana) { cur.QuickMana = false; _weAssertedMana = false; }
             if (_weAssertedBuff) { cur.QuickBuff = false; _weAssertedBuff = false; }
             if (_weAssertedSmart) { cur.SmartCursor = false; _weAssertedSmart = false; }
+            if (_weAssertedModKeys.Count > 0)
+                SyncModKeybinds(null);
         }
 
         private static void Hook_MouseSetPosition(Action<int, int> orig, int x, int y)
