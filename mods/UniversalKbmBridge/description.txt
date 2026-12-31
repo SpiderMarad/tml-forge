@@ -1,3 +1,3 @@
-Universal KB/M Bridge (v0.8.1)
+Universal KB/M Bridge (v0.8.2)
 Standalone touch, Android Gyro & physical GamePad bridge for PC keyboard/mouse-only mods on tML Pocket Launcher 0.2.1 & 0.2.2+.
-v0.8.1 makes LMB Auto-Mine trigger strictly on upward swipe (removing accidental double-tap latch), restores the full 29-icon Picker across Edit Studio, Rename Bar, and Radial Slices, and adds a faint neon-glowing controller indicator that replaces KBM the instant any wired or wireless physical controller connects.
+v0.8.2 fixes the physical controller HUD glitch/flicker so Pocket Launcher's touch controls never flash back on screen while a wired or Bluetooth controller is connected, removes the built-in procedural icon picker & lame icons completely, and automatically displays the crisp Eye icon by default whenever you add or select an F5 button.
