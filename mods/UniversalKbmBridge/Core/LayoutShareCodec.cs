@@ -297,14 +297,14 @@ namespace UniversalKbmBridge.Core
                 cfg.JoystickOutputMode = 2;
                 cfg.CustomButtons = new List<CustomTouchButton>
                 {
-                    new CustomTouchButton("LMB", "LMB", false, 0.905f, 0.775f, 1.0f, 5, "Sword"),
-                    new CustomTouchButton("RMB", "RMB", false, 0.795f, 0.895f, 1.0f, 3, "Shield"),
-                    new CustomTouchButton("JMP", "Jump", false, 0.935f, 0.565f, 1.0f, 0, "Jump"),
-                    new CustomTouchButton("HOOK", "Hook", false, 0.795f, 0.695f, 0.95f, 5, "Hook"),
-                    new CustomTouchButton("RAD", "Radial", false, 0.685f, 0.795f, 0.95f, 4, "Radial"),
-                    new CustomTouchButton("INV", "Inventory", false, 0.085f, 0.545f, 0.95f, 0, "Backpack"),
-                    new CustomTouchButton("SET", "Settings", false, 0.068f, 0.335f, 0.85f, 6, "Gear"),
-                    new CustomTouchButton("KB", "Keyboard", false, 0.155f, 0.335f, 0.85f, 0, "Keyboard")
+                    new CustomTouchButton("LMB", "LMB", false, 0.905f, 0.775f, 1.0f, 5),
+                    new CustomTouchButton("RMB", "RMB", false, 0.795f, 0.895f, 1.0f, 3),
+                    new CustomTouchButton("JMP", "Jump", false, 0.935f, 0.565f, 1.0f, 0),
+                    new CustomTouchButton("HOOK", "Hook", false, 0.795f, 0.695f, 0.95f, 5),
+                    new CustomTouchButton("RAD", "Radial", false, 0.685f, 0.795f, 0.95f, 4),
+                    new CustomTouchButton("INV", "Inventory", false, 0.085f, 0.545f, 0.95f, 0),
+                    new CustomTouchButton("SET", "Settings", false, 0.068f, 0.335f, 0.85f, 6),
+                    new CustomTouchButton("KB", "Keyboard", false, 0.155f, 0.335f, 0.85f, 0)
                 };
             }
             else if (slot == 2)
@@ -313,12 +313,12 @@ namespace UniversalKbmBridge.Core
                 cfg.JoystickOutputMode = 0;
                 cfg.CustomButtons = new List<CustomTouchButton>
                 {
-                    new CustomTouchButton("LMB", "LMB", false, 0.905f, 0.785f, 1.0f, 5, "Pickaxe"),
+                    new CustomTouchButton("LMB", "LMB", false, 0.905f, 0.785f, 1.0f, 5),
                     new CustomTouchButton("RMB", "RMB", false, 0.795f, 0.895f, 0.95f, 3),
-                    new CustomTouchButton("JMP", "Jump", false, 0.935f, 0.585f, 0.95f, 0, "Jump"),
-                    new CustomTouchButton("RAD", "Radial", false, 0.795f, 0.695f, 0.95f, 4, "Radial"),
-                    new CustomTouchButton("INV", "Inventory", false, 0.085f, 0.545f, 0.90f, 0, "Backpack"),
-                    new CustomTouchButton("SET", "Settings", false, 0.068f, 0.335f, 0.80f, 6, "Gear")
+                    new CustomTouchButton("JMP", "Jump", false, 0.935f, 0.585f, 0.95f, 0),
+                    new CustomTouchButton("RAD", "Radial", false, 0.795f, 0.695f, 0.95f, 4),
+                    new CustomTouchButton("INV", "Inventory", false, 0.085f, 0.545f, 0.90f, 0),
+                    new CustomTouchButton("SET", "Settings", false, 0.068f, 0.335f, 0.80f, 6)
                 };
             }
             else
@@ -332,11 +332,11 @@ namespace UniversalKbmBridge.Core
                     new CustomTouchButton("JMP", "Jump", false, 0.935f, 0.565f, 1.0f, 0),
                     new CustomTouchButton("CTRL", "LeftControl", cfg.ToggleCrouch, 0.685f, 0.915f, 1.0f, 4),
                     new CustomTouchButton("INV", "Inventory", false, 0.085f, 0.545f, 1.0f, 0),
-                    new CustomTouchButton("SET", "Settings", false, 0.068f, 0.335f, 0.85f, 6, "Gear"),
-                    new CustomTouchButton("KB", "Keyboard", false, 0.155f, 0.335f, 0.85f, 0, "Keyboard"),
+                    new CustomTouchButton("SET", "Settings", false, 0.068f, 0.335f, 0.85f, 6),
+                    new CustomTouchButton("KB", "Keyboard", false, 0.155f, 0.335f, 0.85f, 0),
                     new CustomTouchButton("E", "E", false, 0.795f, 0.720f, 1.0f, 0),
                     new CustomTouchButton("SHFT", "LeftShift", true, 0.685f, 0.755f, 1.0f, 1),
-                    new CustomTouchButton("RAD", "Radial", false, 0.685f, 0.595f, 0.90f, 0, "Radial")
+                    new CustomTouchButton("RAD", "Radial", false, 0.685f, 0.595f, 0.90f, 0)
                 };
             }
 
