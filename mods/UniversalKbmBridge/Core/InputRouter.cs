@@ -96,6 +96,11 @@ namespace UniversalKbmBridge.Core
         private static long _lastInvTapTicks;
         private static long _lastSettingsTapTicks;
         private static long _lastKeyboardTapTicks;
+        private static long _lastMapCloseTapTicks;
+        private static long _mapCloseVerifyTicks;
+        private static bool _mapCloseVerifyPending;
+        private static int _mapCloseKeyPulseFrames;
+        private static bool _prevMapCloseMouseLeft;
         private static long _lastEditUiTapTicks;
         private static int _pendingCustomWheelSteps;
         private static int _hotbarPulseSlot = -1;
@@ -261,6 +266,11 @@ namespace UniversalKbmBridge.Core
             _lastInvTapTicks = 0;
             _lastSettingsTapTicks = 0;
             _lastKeyboardTapTicks = 0;
+            _lastMapCloseTapTicks = 0;
+            _mapCloseVerifyTicks = 0;
+            _mapCloseVerifyPending = false;
+            _mapCloseKeyPulseFrames = 0;
+            _prevMapCloseMouseLeft = false;
             _lastEditUiTapTicks = 0;
             _pendingCustomWheelSteps = 0;
             _hotbarPulseSlot = -1;
@@ -594,7 +604,36 @@ namespace UniversalKbmBridge.Core
                 output.LookDeltaY += gdy;
             }
 
-            // Clear gameplay touch tracking when menus open, while keeping INV / Settings / KB utility buttons tappable
+            // Process any active fullscreen-map close verification / M-key fallback pulse safely (never re-opens map)
+            if (_mapCloseKeyPulseFrames > 0)
+            {
+                if (!RawInputCollector.IsFullscreenMapOpen())
+                {
+                    _mapCloseKeyPulseFrames = 0;
+                    _mapCloseVerifyPending = false;
+                }
+                else
+                {
+                    output.UiPulseKey = Keys.M;
+                    _mapCloseKeyPulseFrames--;
+                }
+            }
+            else if (_mapCloseVerifyPending)
+            {
+                if (!RawInputCollector.IsFullscreenMapOpen())
+                {
+                    _mapCloseVerifyPending = false;
+                }
+                else if (((now - _mapCloseVerifyTicks) * 1000.0 / Stopwatch.Frequency) >= 45.0)
+                {
+                    // A mod restored Main.mapFullscreen from its own internal flag -> send a single clean M pulse
+                    _mapCloseVerifyPending = false;
+                    _mapCloseKeyPulseFrames = 3;
+                    output.UiPulseKey = Keys.M;
+                }
+            }
+
+            // Clear gameplay touch tracking when menus open, while keeping Map Close & INV / Settings / KB tappable
             if (output.Mode == BridgeMode.MenuUi)
             {
                 _fingers.Clear();
@@ -604,8 +643,7 @@ namespace UniversalKbmBridge.Core
                 _radialFingerId = -1;
                 AutoMineLatched = false;
                 _dashFramesRemaining = 0;
-                if (!Main.gameMenu && !Main.ingameOptionsWindow && !Main.inFancyUI
-                    && cfg.EnableTouchBridge && snap.TouchApiAvailable)
+                if (!Main.gameMenu && !Main.ingameOptionsWindow && cfg.EnableTouchBridge)
                 {
                     RouteUiUtilityButtons(snap, cfg, output, now);
                 }
@@ -1216,7 +1254,59 @@ namespace UniversalKbmBridge.Core
 
         private static void RouteUiUtilityButtons(RawInputSnapshot snap, BridgeConfig cfg, VirtualKbmState output, long now)
         {
-            if (cfg.CustomButtons == null || cfg.CustomButtons.Count == 0)
+            // 1. Fullscreen Map Close Button (works for both Vanilla Terraria & TerraVoxel 3D Map)
+            if (RawInputCollector.IsFullscreenMapOpen())
+            {
+                NormRect r = EditStudioLayout.GetMapCloseButtonRect();
+                var hitRect = new NormRect(Math.Max(0f, r.X - 0.014f), Math.Max(0f, r.Y - 0.014f), r.W + 0.028f, r.H + 0.028f);
+
+                bool hitTouch = false;
+                bool pressedEdge = false;
+
+                if (snap.TouchApiAvailable && snap.Touches.Count > 0)
+                {
+                    for (int i = 0; i < snap.Touches.Count; i++)
+                    {
+                        TouchFinger tf = snap.Touches[i];
+                        if (tf.IsReleased)
+                            continue;
+                        if (hitRect.Contains(tf.NormX, tf.NormY))
+                        {
+                            hitTouch = true;
+                            if (tf.IsPressed)
+                                pressedEdge = true;
+                            break;
+                        }
+                    }
+                }
+                else if (snap.MouseLeft && snap.BackBufferW > 0 && snap.BackBufferH > 0)
+                {
+                    float mnx = snap.MouseX / (float)snap.BackBufferW;
+                    float mny = snap.MouseY / (float)snap.BackBufferH;
+                    if (hitRect.Contains(mnx, mny))
+                    {
+                        hitTouch = true;
+                        if (!_prevMapCloseMouseLeft)
+                            pressedEdge = true;
+                    }
+                }
+
+                _prevMapCloseMouseLeft = snap.MouseLeft;
+
+                if (hitTouch)
+                {
+                    output.BtnMapCloseActive = true;
+                    if (pressedEdge)
+                        TriggerMapClose(now);
+                    return;
+                }
+            }
+            else
+            {
+                _prevMapCloseMouseLeft = false;
+            }
+
+            if (Main.inFancyUI || !snap.TouchApiAvailable || cfg.CustomButtons == null || cfg.CustomButtons.Count == 0)
                 return;
 
             float aspect = snap.BackBufferW / (float)Math.Max(1, snap.BackBufferH);
@@ -1288,6 +1378,33 @@ namespace UniversalKbmBridge.Core
 
             _lastKeyboardTapTicks = now;
             LauncherOverlaySuppressor.TryShowNativeKeyboard();
+        }
+
+        private static void TriggerMapClose(long now)
+        {
+            if (_lastMapCloseTapTicks > 0 && ((now - _lastMapCloseTapTicks) * 1000.0 / Stopwatch.Frequency) < 260.0)
+                return;
+
+            _lastMapCloseTapTicks = now;
+
+            bool hadVanillaMap = Main.mapFullscreen;
+            if (Main.mapFullscreen)
+                Main.mapFullscreen = false;
+
+            VirtualKbmEmitter.TryCloseExternal3DMap();
+
+            if (RawInputCollector.IsFullscreenMapOpen())
+            {
+                // Still open via a read-only external map flag -> immediately pulse M key
+                _mapCloseKeyPulseFrames = 3;
+                _mapCloseVerifyPending = false;
+            }
+            else if (hadVanillaMap)
+            {
+                // Verify on the next tick in case a mod mirrors its own private map flag back into Main.mapFullscreen
+                _mapCloseVerifyPending = true;
+                _mapCloseVerifyTicks = now;
+            }
         }
 
         private static void TriggerInventoryToggle(long now)
@@ -2149,7 +2266,7 @@ namespace UniversalKbmBridge.Core
                     {
                         _lastResetConfirmTicks = 0;
                         ResetButtonPositions(cfg);
-                        Main.NewText("Universal KB/M Bridge: Layout reset to v0.8.3 defaults.", new Color(110, 231, 183));
+                        Main.NewText("Universal KB/M Bridge: Layout reset to v0.8.4 defaults.", new Color(110, 231, 183));
                     }
                     else
                     {
