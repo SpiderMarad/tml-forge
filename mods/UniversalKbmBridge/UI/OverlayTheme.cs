@@ -30,8 +30,11 @@ namespace UniversalKbmBridge.UI
         private static Texture2D _stickGuide;
         private static Texture2D _gamepadNeonGlow;
         private static Texture2D _gamepadNeonBody;
+        private static Texture2D _f5EyeIcon;
 
         private static bool _initialized;
+
+        public static Texture2D F5EyeIcon => _f5EyeIcon;
 
         public static bool IsReady => _circleGlass != null && _panelFill != null;
 
@@ -52,6 +55,7 @@ namespace UniversalKbmBridge.UI
                 BuildPanelTextures(gd);
                 BuildJoystickTextures(gd);
                 BuildNeonGamepadTextures(gd);
+                _f5EyeIcon = BuildF5EyeIcon(gd);
             }
             catch
             {
@@ -67,13 +71,13 @@ namespace UniversalKbmBridge.UI
                 _circleShadow, _circleGlass, _circleRim, _circleInnerRim, _circleGlow,
                 _squircleShadow, _squircleGlass, _squircleRim, _squircleInnerRim,
                 _panelFill, _panelBorder, _panelShadow, _stickDome, _stickGuide,
-                _gamepadNeonGlow, _gamepadNeonBody
+                _gamepadNeonGlow, _gamepadNeonBody, _f5EyeIcon
             };
 
             _circleShadow = _circleGlass = _circleRim = _circleInnerRim = _circleGlow = null;
             _squircleShadow = _squircleGlass = _squircleRim = _squircleInnerRim = null;
             _panelFill = _panelBorder = _panelShadow = _stickDome = _stickGuide = null;
-            _gamepadNeonGlow = _gamepadNeonBody = null;
+            _gamepadNeonGlow = _gamepadNeonBody = _f5EyeIcon = null;
             _initialized = false;
 
             Main.QueueMainThreadAction(() =>
@@ -702,6 +706,37 @@ namespace UniversalKbmBridge.UI
             {
                 DrawGlassPanel(sb, pixel, pillRect, new Color(8, 16, 30) * (baseAlpha * 0.6f), neonColor * baseAlpha, pillRect.Height / 2);
             }
+        }
+
+        private static Texture2D BuildF5EyeIcon(GraphicsDevice gd)
+        {
+            const int s = 64;
+            float half = (s - 1) * 0.5f;
+            float inv = 1f / (half * 0.84f);
+            float aa = inv * 1.15f;
+            var data = new Color[s * s];
+
+            for (int y = 0; y < s; y++)
+            {
+                float ny = (y - half) * inv;
+                for (int x = 0; x < s; x++)
+                {
+                    float nx = (x - half) * inv;
+                    float top = MathF.Sqrt(nx * nx + (ny - 0.62f) * (ny - 0.62f)) - 0.98f;
+                    float bot = MathF.Sqrt(nx * nx + (ny + 0.62f) * (ny + 0.62f)) - 0.98f;
+                    float ring = MathF.Abs(MathF.Max(top, bot)) - 0.095f;
+                    float d = MathF.Sqrt(nx * nx + ny * ny);
+                    float sd = MathF.Min(ring, MathF.Max(d - 0.28f, 0.11f - d));
+
+                    float a = Math.Clamp((aa - sd) / (aa * 2f), 0f, 1f);
+                    if (a > 0.002f)
+                        data[y * s + x] = Color.White * a;
+                }
+            }
+
+            var tex = new Texture2D(gd, s, s);
+            tex.SetData(data);
+            return tex;
         }
     }
 }
