@@ -25,7 +25,8 @@ namespace UniversalKbmBridge.Config
         Fargo,
         DefaultSvg,
         Glass,
-        Calamity
+        Calamity,
+        ClassicPe
     }
 
     public class BridgeConfig : ModConfig
@@ -50,6 +51,9 @@ namespace UniversalKbmBridge.Config
 
         [DefaultValue(true)]
         public bool KeepCameraSwipeInHybridMode;
+
+        [DefaultValue(true)]
+        public bool UseLauncherHotbarLayout;
 
         [DefaultValue(true)]
         public bool ForceKbmInputMode;
@@ -212,6 +216,29 @@ namespace UniversalKbmBridge.Config
         [DefaultValue(false)]
         public bool InvertY;
 
+        // --- Native Android Gyroscope 3D Aim (libandroid.so ASensorManager) ---
+        [DefaultValue(false)]
+        public bool EnableGyroLook;
+
+        [Range(0.10f, 4.00f)]
+        [Increment(0.10f)]
+        [DefaultValue(1.00f)]
+        public float GyroSensitivity;
+
+        [Range(0.00f, 0.25f)]
+        [Increment(0.005f)]
+        [DefaultValue(0.025f)]
+        public float GyroDeadzone;
+
+        [DefaultValue(false)]
+        public bool GyroSwapAxes;
+
+        [DefaultValue(false)]
+        public bool GyroInvertX;
+
+        [DefaultValue(false)]
+        public bool GyroInvertY;
+
         [Range(20, 260)]
         [Increment(5)]
         [DefaultValue(85)]
@@ -274,6 +301,31 @@ namespace UniversalKbmBridge.Config
 
         [DefaultValue(true)]
         public bool SnapToGrid;
+
+        [DefaultValue(true)]
+        public bool ShowHeldItemOnLmb;
+
+        [DefaultValue(true)]
+        public bool ShowItemStackCounts;
+
+        [DefaultValue(true)]
+        public bool EnableLmbAutoMineLock;
+
+        [DefaultValue(true)]
+        public bool EnableLmbSwipeHotbar;
+
+        [DefaultValue(false)]
+        public bool EnableIdleAutoFade;
+
+        [Range(1.5f, 15.0f)]
+        [Increment(0.5f)]
+        [DefaultValue(4.0f)]
+        public float IdleFadeSeconds;
+
+        [Range(0.08f, 0.60f)]
+        [Increment(0.02f)]
+        [DefaultValue(0.22f)]
+        public float IdleFadeOpacity;
 
         [DefaultValue(false)]
         public bool ShowMiniLabelWithIcon;
