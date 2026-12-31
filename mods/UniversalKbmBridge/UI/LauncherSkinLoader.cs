@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Newtonsoft.Json;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using ReLogic.Graphics;
@@ -18,6 +19,7 @@ namespace UniversalKbmBridge.UI
         private static string _fargoRoot;
         private static string _calamityRoot;
         private static string _svgRoot;
+        private static Dictionary<string, string> _peFiles;
         private static bool _rootsChecked;
 
         // Procedural fallback textures for 0.2.1 / PC when native art roots are absent
@@ -55,6 +57,11 @@ namespace UniversalKbmBridge.UI
         public static readonly Color SvgHighlight = new Color(255, 228, 100);
         public static readonly Color SvgAccent = new Color(99, 227, 207);
 
+        // Classic PE palette (matches Mobile Terraria teal/gold controls)
+        public static readonly Color PePanel = new Color(18, 34, 52);
+        public static readonly Color PeTrim = new Color(84, 186, 198);
+        public static readonly Color PeHighlight = new Color(255, 232, 118);
+
         public static bool HasNativeFargoArt
         {
             get { EnsureRoots(); return !string.IsNullOrEmpty(_fargoRoot); }
@@ -70,13 +77,19 @@ namespace UniversalKbmBridge.UI
             get { EnsureRoots(); return !string.IsNullOrEmpty(_svgRoot); }
         }
 
+        public static bool HasNativePeArt
+        {
+            get { EnsureRoots(); return _peFiles != null && _peFiles.Count > 0; }
+        }
+
         public static BridgeVisualStyle NextStyle(BridgeVisualStyle current)
         {
             return current switch
             {
                 BridgeVisualStyle.Fargo => BridgeVisualStyle.Calamity,
                 BridgeVisualStyle.Calamity => BridgeVisualStyle.DefaultSvg,
-                BridgeVisualStyle.DefaultSvg => BridgeVisualStyle.Glass,
+                BridgeVisualStyle.DefaultSvg => BridgeVisualStyle.ClassicPe,
+                BridgeVisualStyle.ClassicPe => BridgeVisualStyle.Glass,
                 _ => BridgeVisualStyle.Fargo
             };
         }
@@ -88,6 +101,7 @@ namespace UniversalKbmBridge.UI
                 BridgeVisualStyle.Fargo => "FARGO",
                 BridgeVisualStyle.Calamity => "CALAM",
                 BridgeVisualStyle.DefaultSvg => "SVG",
+                BridgeVisualStyle.ClassicPe => "PE",
                 _ => "GLASS"
             };
         }
@@ -99,6 +113,7 @@ namespace UniversalKbmBridge.UI
                 BridgeVisualStyle.Fargo => HasNativeFargoArt ? "Fargo (Native Art)" : "Fargo (Prism)",
                 BridgeVisualStyle.Calamity => HasNativeCalamityArt ? "Calamity (Native Art)" : "Calamity (Garnet)",
                 BridgeVisualStyle.DefaultSvg => HasNativeSvgArt ? "Default SVG (Native Art)" : "Default SVG",
+                BridgeVisualStyle.ClassicPe => HasNativePeArt ? "Classic PE (Native Art)" : "Classic PE (Teal)",
                 _ => "Frosted Glass"
             };
         }
@@ -110,6 +125,7 @@ namespace UniversalKbmBridge.UI
                 BridgeVisualStyle.Fargo => FargoAccent,
                 BridgeVisualStyle.Calamity => CalamityHighlight,
                 BridgeVisualStyle.DefaultSvg => SvgAccent,
+                BridgeVisualStyle.ClassicPe => PeHighlight,
                 _ => new Color(56, 189, 248)
             };
         }
@@ -133,12 +149,21 @@ namespace UniversalKbmBridge.UI
                 string p = Environment.GetEnvironmentVariable("TML_DRAWN_CONTROL_ART");
                 if (!string.IsNullOrEmpty(p) && Directory.Exists(p))
                     _svgRoot = p;
+
+                string peJson = Environment.GetEnvironmentVariable("TML_PE_UI_ART");
+                if (!string.IsNullOrEmpty(peJson))
+                {
+                    var parsed = JsonConvert.DeserializeObject<Dictionary<string, string>>(peJson);
+                    if (parsed != null && parsed.Count > 0)
+                        _peFiles = new Dictionary<string, string>(parsed, StringComparer.OrdinalIgnoreCase);
+                }
             }
             catch
             {
                 _fargoRoot = null;
                 _calamityRoot = null;
                 _svgRoot = null;
+                _peFiles = null;
             }
         }
 
@@ -161,6 +186,7 @@ namespace UniversalKbmBridge.UI
             _fallbacksBuilt = false;
             _rootsChecked = false;
             _fargoRoot = _calamityRoot = _svgRoot = null;
+            _peFiles = null;
 
             if (toDispose.Count > 0)
             {
@@ -180,26 +206,43 @@ namespace UniversalKbmBridge.UI
                 return null;
 
             EnsureRoots();
-            string root = style switch
-            {
-                BridgeVisualStyle.Fargo => _fargoRoot,
-                BridgeVisualStyle.Calamity => _calamityRoot,
-                BridgeVisualStyle.DefaultSvg => _svgRoot,
-                _ => null
-            };
-            if (string.IsNullOrEmpty(root))
-                return null;
-
             string key = $"{(int)style}:{relativeAssetPath}";
             if (_cache.TryGetValue(key, out Texture2D cached))
                 return cached;
             if (_missing.Contains(key))
                 return null;
 
+            string fullPath = null;
+            if (style == BridgeVisualStyle.ClassicPe)
+            {
+                if (_peFiles == null || _peFiles.Count == 0)
+                    return null;
+                string peKey = relativeAssetPath.StartsWith("MenuChrome/", StringComparison.Ordinal)
+                    ? "MobileMenu/" + relativeAssetPath.Substring("MenuChrome/".Length)
+                    : relativeAssetPath;
+                if (!_peFiles.TryGetValue(peKey, out fullPath) && !_peFiles.TryGetValue(relativeAssetPath, out fullPath))
+                {
+                    _missing.Add(key);
+                    return null;
+                }
+            }
+            else
+            {
+                string root = style switch
+                {
+                    BridgeVisualStyle.Fargo => _fargoRoot,
+                    BridgeVisualStyle.Calamity => _calamityRoot,
+                    BridgeVisualStyle.DefaultSvg => _svgRoot,
+                    _ => null
+                };
+                if (string.IsNullOrEmpty(root))
+                    return null;
+                fullPath = Path.Combine(root, relativeAssetPath + ".rawimg");
+            }
+
             try
             {
-                string fullPath = Path.Combine(root, relativeAssetPath + ".rawimg");
-                if (!File.Exists(fullPath))
+                if (string.IsNullOrEmpty(fullPath) || !File.Exists(fullPath))
                 {
                     _missing.Add(key);
                     return null;
@@ -320,6 +363,11 @@ namespace UniversalKbmBridge.UI
                 if (style == BridgeVisualStyle.DefaultSvg)
                 {
                     OverlayTheme.DrawGlassPanel(sb, pixel, rect, SvgPanel * 0.94f, SvgBorder * 0.86f, 12);
+                    return;
+                }
+                if (style == BridgeVisualStyle.ClassicPe)
+                {
+                    OverlayTheme.DrawGlassPanel(sb, pixel, rect, PePanel * 0.94f, PeTrim * 0.92f, 10);
                     return;
                 }
             }
@@ -444,7 +492,7 @@ namespace UniversalKbmBridge.UI
                     return pressed;
             }
 
-            if (style == BridgeVisualStyle.DefaultSvg)
+            if (style == BridgeVisualStyle.DefaultSvg || style == BridgeVisualStyle.ClassicPe)
             {
                 string circleName = (colorIndex % 8) switch
                 {
@@ -564,6 +612,7 @@ namespace UniversalKbmBridge.UI
                 SpecialBindingKind.QuickBuff => "MobileControls/Buff",
                 SpecialBindingKind.SmartCursor => "MobileControls/PhoneSmartCursorGlyph",
                 SpecialBindingKind.RadialWheel => "MobileControls/PhoneRadialGlyph",
+                SpecialBindingKind.Dash => "MobileControls/DashGlyph",
                 _ => null
             };
 
