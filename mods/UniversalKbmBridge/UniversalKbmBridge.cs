@@ -24,6 +24,7 @@ namespace UniversalKbmBridge
             VirtualKbmEmitter.Load(Logger);
             RawInputCollector.Load(Logger);
             LauncherOverlaySuppressor.Load(Logger);
+            VirtualTouchOverlay.Load();
         }
 
         public override void PostSetupContent()
@@ -74,8 +75,8 @@ namespace UniversalKbmBridge
         {
             LauncherOverlaySuppressor.SuppressInterfaceLayers(layers);
 
-            int idx = layers.FindIndex(l => l.Name == "Vanilla: Mouse Text");
-            int insertAt = idx >= 0 ? idx + 1 : layers.Count;
+            int cursorIdx = layers.FindIndex(l => l.Name == "Vanilla: Cursor");
+            int insertAt = cursorIdx >= 0 ? cursorIdx : layers.Count;
 
             layers.Insert(insertAt, new LegacyGameInterfaceLayer(
                 "UniversalKbmBridge: Virtual Touch Overlay",
@@ -86,6 +87,11 @@ namespace UniversalKbmBridge
                 "UniversalKbmBridge: Live Input HUD",
                 LiveInputHud.Draw,
                 InterfaceScaleType.UI));
+        }
+
+        public override void PostDrawFullscreenMap(ref string mouseText)
+        {
+            VirtualTouchOverlay.DrawFullscreenMapCloseButton(markDrawnForCursorPass: true);
         }
 
         public override void OnWorldUnload()
@@ -110,7 +116,7 @@ namespace UniversalKbmBridge
         public override CommandType Type => CommandType.Chat;
         public override string Command => "kbm";
         public override string Usage => "/kbm [edit|add|rename|resize|bind|del|list|hud|hide|probe|reset]";
-        public override string Description => "Control Universal KB/M Bridge v0.8.3 (add/rename/resize/bind custom touch buttons, edit studio, auto-hide).";
+        public override string Description => "Control Universal KB/M Bridge v0.8.4 (add/rename/resize/bind custom touch buttons, edit studio, auto-hide).";
 
         public override void Action(CommandCaller caller, string input, string[] args)
         {
@@ -435,7 +441,7 @@ namespace UniversalKbmBridge
 
                 default:
                     int btnCount = cfg?.CustomButtons?.Count ?? 0;
-                    Main.NewText($"Universal KB/M Bridge v0.8.3 | Mode={VirtualKbmEmitter.State.Mode} | CustomBtns={btnCount} | Hide={LauncherOverlaySuppressor.StatusSummary}", new Color(56, 189, 248));
+                    Main.NewText($"Universal KB/M Bridge v0.8.4 | Mode={VirtualKbmEmitter.State.Mode} | CustomBtns={btnCount} | Hide={LauncherOverlaySuppressor.StatusSummary}", new Color(56, 189, 248));
                     Main.NewText("Commands: /kbm [edit|add <Name> <Key> [size] [toggle]|rename <#> <Name>|resize <#|lmb|stick> <0.5-2.2>|bind <#> <Key>|del <#>|list]", new Color(148, 163, 184));
                     break;
             }
