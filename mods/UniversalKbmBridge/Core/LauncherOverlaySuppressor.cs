@@ -296,11 +296,11 @@ namespace UniversalKbmBridge.Core
                     }
                 }
 
-                logger?.Info($"UniversalKbmBridge v0.8.1: LauncherOverlaySuppressor DirectML={_directLauncherKbmHooked}, TouchPanelHook={_touchPanelHooked}, scanned {_launcherAssemblies.Count} launcher asm(s), hooked {_hookedTargets.Count} target(s).");
+                logger?.Info($"UniversalKbmBridge v0.8.2: LauncherOverlaySuppressor DirectML={_directLauncherKbmHooked}, TouchPanelHook={_touchPanelHooked}, scanned {_launcherAssemblies.Count} launcher asm(s), hooked {_hookedTargets.Count} target(s).");
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.8.1: LauncherOverlaySuppressor load warning: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.8.2: LauncherOverlaySuppressor load warning: {ex.Message}");
             }
         }
 
@@ -334,14 +334,18 @@ namespace UniversalKbmBridge.Core
                     || InputRouter.LayoutEditMode
                     || in3DSession);
 
-            bool noGamepad = snap != null && !snap.GamePadConnected;
-            bool wantLockPcHud = inWorldNotMenu && cfg.LockPcHudOnTouch && noGamepad && modeAllowed;
-            bool wantSuppress = inWorldNotMenu && (cfg.AutoHideLauncherOverlay || cfg.LockPcHudOnTouch) && noGamepad && modeAllowed;
-            bool wantForceKbm = inWorldNotMenu && cfg.ForceKbmInputMode && noGamepad && RawInputCollector.IsSafeForPcKeepAlive();
+            bool hasGamepad = snap != null && snap.GamePadConnected;
+            bool gamepadSuppress = hasGamepad && cfg.AutoHideTouchOnGamepad;
+
+            // CRITICAL FIX (v0.8.2): Keep Pocket Launcher overlay suppression LOCKED ON while a physical controller
+            // is connected so virtual KB/M look/keys never cause Pocket Launcher to glitch/flash its touch HUD back on screen!
+            bool wantLockPcHud = inWorldNotMenu && (cfg.LockPcHudOnTouch || gamepadSuppress) && modeAllowed;
+            bool wantSuppress = inWorldNotMenu && (cfg.AutoHideLauncherOverlay || cfg.LockPcHudOnTouch || gamepadSuppress) && modeAllowed;
+            bool wantForceKbm = inWorldNotMenu && cfg.ForceKbmInputMode && !hasGamepad && RawInputCollector.IsSafeForPcKeepAlive();
 
             _lockPcHudNow = wantLockPcHud;
             _forceKbmNow = wantForceKbm;
-            _allowLauncherHotbarNow = cfg != null && cfg.UseLauncherHotbarLayout && inWorldNotMenu;
+            _allowLauncherHotbarNow = cfg != null && cfg.UseLauncherHotbarLayout && inWorldNotMenu && !gamepadSuppress;
 
             if (wantSuppress != _suppressingNow)
             {
@@ -408,7 +412,7 @@ namespace UniversalKbmBridge.Core
 
         public static void PrintProbeReport(bool verbose = false)
         {
-            Main.NewText($"[KBM Probe v0.8.1] Suppress={StatusSummary} | NativeKB={(CanShowNativeKeyboard ? "OK" : "n/a")}", new Color(56, 189, 248));
+            Main.NewText($"[KBM Probe v0.8.2] Suppress={StatusSummary} | NativeKB={(CanShowNativeKeyboard ? "OK" : "n/a")}", new Color(56, 189, 248));
             Main.NewText($"  Launcher Asms ({_launcherAssemblies.Count}): {(_launcherAssemblies.Count > 0 ? string.Join(", ", _launcherAssemblies) : "none matched")}", new Color(203, 213, 225));
             Main.NewText($"  Matched Layers ({_matchedLayers.Count}): {(_matchedLayers.Count > 0 ? string.Join(", ", _matchedLayers) : "none")}", new Color(110, 231, 183));
             Main.NewText($"  Hooked Targets ({_hookedTargets.Count}): {(_hookedTargets.Count > 0 ? string.Join(", ", _hookedTargets) : "none")}", new Color(250, 204, 21));
@@ -900,7 +904,7 @@ namespace UniversalKbmBridge.Core
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.8.1: MobileLauncher.Gameplay targeted hook warning: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.8.2: MobileLauncher.Gameplay targeted hook warning: {ex.Message}");
             }
         }
 
@@ -1026,7 +1030,7 @@ namespace UniversalKbmBridge.Core
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.8.1: TouchPanel.GetState hook skipped: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.8.2: TouchPanel.GetState hook skipped: {ex.Message}");
                 return false;
             }
         }
