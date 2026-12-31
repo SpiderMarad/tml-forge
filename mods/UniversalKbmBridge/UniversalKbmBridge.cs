@@ -110,7 +110,7 @@ namespace UniversalKbmBridge
         public override CommandType Type => CommandType.Chat;
         public override string Command => "kbm";
         public override string Usage => "/kbm [edit|add|rename|resize|bind|del|list|hud|hide|probe|reset]";
-        public override string Description => "Control Universal KB/M Bridge v0.8.1 (add/rename/resize/bind custom touch buttons, edit studio, auto-hide).";
+        public override string Description => "Control Universal KB/M Bridge v0.8.2 (add/rename/resize/bind custom touch buttons, edit studio, auto-hide).";
 
         public override void Action(CommandCaller caller, string input, string[] args)
         {
@@ -253,26 +253,6 @@ namespace UniversalKbmBridge
                         {
                             InputRouter.CycleVisualStyle(cfg);
                         }
-                    }
-                    break;
-
-                case "icon":
-                    if (cfg != null && args.Length >= 3)
-                    {
-                        int idx = ResolveCustomIndex(cfg, args[1]);
-                        if (idx >= 0)
-                        {
-                            string req = args[2].Trim();
-                            if (OverlayIcons.TryMatchEmoji(req, out string mapped))
-                                req = mapped;
-                            cfg.CustomButtons[idx].Icon = req.Equals("auto", StringComparison.OrdinalIgnoreCase) ? "" : req;
-                            InputRouter.SaveConfigNow(cfg);
-                            Main.NewText($"Button #{idx + 1} icon -> {(string.IsNullOrEmpty(cfg.CustomButtons[idx].Icon) ? "AUTO" : cfg.CustomButtons[idx].Icon)}", new Color(110, 231, 183));
-                        }
-                    }
-                    else
-                    {
-                        Main.NewText("Usage: /kbm icon <1..N|name> <Auto|None|Pickaxe|Axe|Sword|Bow|Shield|Backpack|Jump|Crouch|Sprint|Hand|Eye|Crosshair|Fire|Torch|Heart|Potion|Star|Hook|Wings|Map|Chest|Camera|Home|Lock|Radial|Gear|Keyboard>", new Color(250, 204, 21));
                     }
                     break;
 
@@ -455,7 +435,7 @@ namespace UniversalKbmBridge
 
                 default:
                     int btnCount = cfg?.CustomButtons?.Count ?? 0;
-                    Main.NewText($"Universal KB/M Bridge v0.8.1 | Mode={VirtualKbmEmitter.State.Mode} | CustomBtns={btnCount} | Hide={LauncherOverlaySuppressor.StatusSummary}", new Color(56, 189, 248));
+                    Main.NewText($"Universal KB/M Bridge v0.8.2 | Mode={VirtualKbmEmitter.State.Mode} | CustomBtns={btnCount} | Hide={LauncherOverlaySuppressor.StatusSummary}", new Color(56, 189, 248));
                     Main.NewText("Commands: /kbm [edit|add <Name> <Key> [size] [toggle]|rename <#> <Name>|resize <#|lmb|stick> <0.5-2.2>|bind <#> <Key>|del <#>|list]", new Color(148, 163, 184));
                     break;
             }
