@@ -74,10 +74,10 @@ namespace UniversalKbmBridge.Config
         public bool EnableGamepadVirtualCursor;
 
         [DefaultValue(true)]
-        public bool ShowNeonGamepadIndicator;
+        public bool ShowNeonGamepadIndicator = true;
 
         [DefaultValue(true)]
-        public bool AutoHideTouchOnGamepad;
+        public bool AutoHideTouchOnGamepad = true;
 
         [DefaultValue(false)]
         public bool ToggleCrouch;
