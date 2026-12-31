@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using ReLogic.Graphics;
@@ -103,9 +104,13 @@ namespace UniversalKbmBridge.UI
             if (edit && cfg.EnableTouchBridge)
                 DrawEditGridAndGuides(sb, pixel, cfg);
 
-            // 2. Draw styled Quick Dock (Fargo / Calamity / Default SVG / Glass)
+            // 2. Draw styled Quick Dock (Fargo / Calamity / Default SVG / Classic PE / Glass)
             if (cfg.EnableTouchBridge && cfg.ShowQuickDock && !(edit && InputRouter.RenameModalOpen))
                 DrawQuickDock(sb, pixel, font, cfg, edit && InputRouter.SelectedEditTarget == 10);
+
+            // Clean Screenshot Mode hides all controls & overlays (leaving only faint KBM pill to exit)
+            if (!edit && InputRouter.CleanScreenshotMode)
+                return true;
 
             // 3. Draw Editable Move Joystick + All Unified Touch Buttons
             if (!cfg.EnableTouchBridge)
@@ -117,7 +122,8 @@ namespace UniversalKbmBridge.UI
 
             if ((showJoystick || showButtons) && cfg.VirtualButtonOpacity > 0.01f)
             {
-                float opacity = edit ? Math.Max(0.90f, cfg.VirtualButtonOpacity) : cfg.VirtualButtonOpacity;
+                float fadeFactor = edit ? 1.0f : InputRouter.GetCurrentIdleFadeFactor(cfg);
+                float opacity = edit ? Math.Max(0.90f, cfg.VirtualButtonOpacity) : (cfg.VirtualButtonOpacity * fadeFactor);
                 float baseRadius = Math.Max(26f, Main.screenHeight * cfg.ButtonRadiusScale);
 
                 if (showJoystick)
@@ -138,12 +144,23 @@ namespace UniversalKbmBridge.UI
                         Color accent = ProfileManager.GetAccentColor(b.ColorIndex);
 
                         ProfileManager.TryParseBinding(b.Binding, out SpecialBindingKind kind, out _);
-                        Texture2D glyph = LauncherSkinLoader.GetNativeActionGlyph(cfg.VisualStyle, kind, b.Binding, b.Label);
+                        bool isAutoMine = !edit && kind == SpecialBindingKind.MouseLeft && st.AutoMineLatched;
+                        if (isAutoMine) latched = true;
+
+                        Item liveItem = ResolveDynamicButtonItem(cfg, kind);
+                        Texture2D glyph = liveItem == null
+                            ? LauncherSkinLoader.GetNativeActionGlyph(cfg.VisualStyle, kind, b.Binding, b.Label)
+                            : null;
+                        bool hasVisual = liveItem != null || glyph != null;
                         string sub = edit
                             ? ProfileManager.ShortLabelForBinding(b.Binding)
-                            : ((glyph != null && cfg.ShowMiniLabelWithIcon) ? lbl : null);
+                            : (isAutoMine ? "AUTO" : ((hasVisual && cfg.ShowMiniLabelWithIcon) ? lbl : null));
+                        int stackBadge = (!edit && cfg.ShowItemStackCounts && liveItem != null && liveItem.stack > 1
+                            && (kind == SpecialBindingKind.MouseLeft || kind == SpecialBindingKind.QuickHeal || kind == SpecialBindingKind.QuickMana))
+                            ? liveItem.stack
+                            : 0;
 
-                        DrawTouchButton(sb, pixel, font, cfg.VisualStyle, b.ColorIndex, b.X, b.Y, r, lbl, sub, active, latched, selected, edit, accent, opacity, round, glyph);
+                        DrawTouchButton(sb, pixel, font, cfg.VisualStyle, b.ColorIndex, b.X, b.Y, r, lbl, sub, active, latched, selected, edit, accent, opacity, round, glyph, liveItem, stackBadge);
                     }
                 }
             }
@@ -164,6 +181,8 @@ namespace UniversalKbmBridge.UI
 
                 if (InputRouter.KeyPickerOpen)
                     DrawKeyPickerModal(sb, pixel, font, cfg);
+                else if (InputRouter.RadialEditorOpen)
+                    DrawRadialEditorModal(sb, pixel, font, cfg);
                 else if (InputRouter.RenameModalOpen)
                     DrawRenameBar(sb, pixel, font, cfg);
             }
@@ -242,9 +261,11 @@ namespace UniversalKbmBridge.UI
                     "KEY" => isStick
                         ? (cfg.JoystickOutputMode == 1 ? "ARROWS" : (cfg.JoystickOutputMode == 2 ? "TRIGS" : "WASD"))
                         : "KEY",
-                    "MODE" => isCustom && InputRouter.SelectedCustomIndex < cfg.CustomButtons.Count
-                        ? (cfg.CustomButtons[InputRouter.SelectedCustomIndex].IsToggle ? "TOGGLE" : "HOLD")
-                        : (isStick ? (cfg.FloatingJoystick ? "FLOAT" : "FIXED") : "MODE"),
+                    "MODE" => InputRouter.IsSelectedButtonRadial(cfg)
+                        ? "SLICES"
+                        : (isCustom && InputRouter.SelectedCustomIndex < cfg.CustomButtons.Count
+                            ? (cfg.CustomButtons[InputRouter.SelectedCustomIndex].IsToggle ? "TOGGLE" : "HOLD")
+                            : (isStick ? (cfg.FloatingJoystick ? "FLOAT" : "FIXED") : "MODE")),
                     "DEL" => isStick ? (cfg.EnableVirtualJoystick ? "HIDE" : "SHOW") : "DEL",
                     _ => id
                 };
@@ -272,6 +293,7 @@ namespace UniversalKbmBridge.UI
                     accent = new Color(71, 85, 105);
 
                 bool highlight = (id == "KEY" && InputRouter.KeyPickerOpen)
+                    || (id == "MODE" && InputRouter.RadialEditorOpen)
                     || (id == "NAME" && InputRouter.RenameModalOpen)
                     || (id == "SHP" && cfg.UseCircularButtons)
                     || (id == "LBL" && cfg.ShowMiniLabelWithIcon)
@@ -293,40 +315,44 @@ namespace UniversalKbmBridge.UI
             Utils.DrawBorderStringFourWay(sb, font, "CAMERA & STYLE", panel.X + 16f, panel.Y + 12f, titleCol, Color.Black, Vector2.Zero, 0.80f);
             LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, EditStudioLayout.GetSensCloseRect(panelN).ToScreenRect(sw, sh), "X", false, new Color(248, 113, 113), 0.92f, 0.72f);
 
-            string[] rowNames = new[] { "Look Speed", "Vertical Y", "Turn Cap" };
+            string[] rowNames = new[] { "Look Speed", "Vertical Y", "Turn Cap", "Gyro Sens" };
             string[] rowVals = new[]
             {
                 $"{cfg.TouchLookSensitivity:0.00}x",
                 $"{cfg.VerticalSensitivityMultiplier:0.00}x",
-                $"{cfg.MaxTurnPixelsPerFrame}px"
+                $"{cfg.MaxTurnPixelsPerFrame}px",
+                $"{cfg.GyroSensitivity:0.00}x"
             };
 
             Color valCol = style == BridgeVisualStyle.Calamity ? LauncherSkinLoader.CalamityHighlight
                 : (style == BridgeVisualStyle.Fargo ? LauncherSkinLoader.FargoAccent : new Color(110, 231, 183));
 
-            for (int r = 0; r < 3; r++)
+            for (int r = 0; r < 4; r++)
             {
                 Rectangle minusR = EditStudioLayout.GetSensRowMinusRect(panelN, r).ToScreenRect(sw, sh);
                 Rectangle plusR = EditStudioLayout.GetSensRowPlusRect(panelN, r).ToScreenRect(sw, sh);
 
                 float rowCy = minusR.Y + minusR.Height * 0.5f;
-                Vector2 nsz = font.MeasureString(rowNames[r]) * 0.76f;
-                Utils.DrawBorderStringFourWay(sb, font, rowNames[r], panel.X + 16f, rowCy - nsz.Y * 0.5f + 2f, Color.White, Color.Black, Vector2.Zero, 0.76f);
+                Vector2 nsz = font.MeasureString(rowNames[r]) * 0.74f;
+                Utils.DrawBorderStringFourWay(sb, font, rowNames[r], panel.X + 16f, rowCy - nsz.Y * 0.5f + 2f, Color.White, Color.Black, Vector2.Zero, 0.74f);
 
-                LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, minusR, "-", false, new Color(56, 189, 248), 0.92f, 0.92f);
+                LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, minusR, "-", false, new Color(56, 189, 248), 0.92f, 0.90f);
 
                 float midX = (minusR.Right + plusR.X) * 0.5f;
-                Vector2 vsz = font.MeasureString(rowVals[r]) * 0.78f;
-                Utils.DrawBorderStringFourWay(sb, font, rowVals[r], midX - vsz.X * 0.5f, rowCy - vsz.Y * 0.5f + 2f, valCol, Color.Black, Vector2.Zero, 0.78f);
+                Vector2 vsz = font.MeasureString(rowVals[r]) * 0.76f;
+                Utils.DrawBorderStringFourWay(sb, font, rowVals[r], midX - vsz.X * 0.5f, rowCy - vsz.Y * 0.5f + 2f, valCol, Color.Black, Vector2.Zero, 0.76f);
 
-                LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, plusR, "+", false, new Color(52, 211, 153), 0.92f, 0.92f);
+                LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, plusR, "+", false, new Color(52, 211, 153), 0.92f, 0.90f);
             }
 
-            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, EditStudioLayout.GetSensAccelRect(panelN).ToScreenRect(sw, sh),
-                cfg.EnableLookAcceleration ? "ACCEL: ON" : "ACCEL: OFF", cfg.EnableLookAcceleration, new Color(52, 211, 153), 0.92f, 0.70f, showStatusDot: true);
+            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, EditStudioLayout.GetSensToggleRect(panelN, 0).ToScreenRect(sw, sh),
+                cfg.EnableLookAcceleration ? "ACCEL" : "NO ACC", cfg.EnableLookAcceleration, new Color(52, 211, 153), 0.92f, 0.66f, showStatusDot: true);
 
-            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, EditStudioLayout.GetSensInvertYRect(panelN).ToScreenRect(sw, sh),
-                cfg.InvertY ? "INV-Y: ON" : "INV-Y: OFF", cfg.InvertY, new Color(250, 204, 21), 0.92f, 0.70f, showStatusDot: true);
+            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, EditStudioLayout.GetSensToggleRect(panelN, 1).ToScreenRect(sw, sh),
+                cfg.InvertY ? "INV-Y" : "NORM-Y", cfg.InvertY, new Color(250, 204, 21), 0.92f, 0.66f, showStatusDot: true);
+
+            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, EditStudioLayout.GetSensToggleRect(panelN, 2).ToScreenRect(sw, sh),
+                cfg.EnableGyroLook ? "GYRO" : "GYRO", cfg.EnableGyroLook, new Color(56, 189, 248), 0.92f, 0.66f, showStatusDot: true);
 
             LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, EditStudioLayout.GetSensStyleRect(panelN).ToScreenRect(sw, sh),
                 $"STYLE: {LauncherSkinLoader.GetStyleDisplayName(style)}", true, titleCol, 0.94f, 0.70f, showStatusDot: true);
@@ -377,10 +403,19 @@ namespace UniversalKbmBridge.UI
                     OverlayTheme.DrawButtonShell(sb, pixel, sx, sy, rDraw, true, isHov, false, isHov, false, acc, isHov ? 0.96f : 0.82f);
 
                 ProfileManager.TryParseBinding(slice.Binding, out SpecialBindingKind kind, out _);
-                Texture2D glyph = LauncherSkinLoader.GetNativeActionGlyph(style, kind, slice.Binding, slice.Label);
+                Item sliceItem = ResolveDynamicButtonItem(cfg, kind);
+                Texture2D glyph = sliceItem == null
+                    ? LauncherSkinLoader.GetNativeActionGlyph(style, kind, slice.Binding, slice.Label)
+                    : null;
                 string lbl = SafeLabel(slice.Label, slice.Binding, $"S{i + 1}");
 
-                if (glyph != null)
+                if (sliceItem != null && TryDrawDynamicItemSprite(sb, sliceItem, sx, sy - (int)(rDraw * 0.14f), rDraw * 1.10f, isHov ? 1f : 0.92f))
+                {
+                    float subScale = Math.Clamp(rDraw / 64f, 0.48f, 0.72f);
+                    Vector2 ssz = font.MeasureString(lbl) * subScale;
+                    Utils.DrawBorderStringFourWay(sb, font, lbl, sx - ssz.X * 0.5f, sy + rDraw - ssz.Y - 4f, Color.White, Color.Black, Vector2.Zero, subScale);
+                }
+                else if (glyph != null)
                 {
                     float maxIcon = rDraw * 1.10f;
                     float aspect = glyph.Width / (float)Math.Max(1, glyph.Height);
@@ -426,16 +461,54 @@ namespace UniversalKbmBridge.UI
             Rectangle panel = EditStudioLayout.GetKeyPickerPanelRect().ToScreenRect(sw, sh);
             LauncherSkinLoader.DrawStyledPanel(sb, pixel, style, panel, new Color(8, 13, 26) * 0.96f, new Color(56, 189, 248) * 0.90f, 16);
 
-            int cIdx = InputRouter.SelectedCustomIndex;
-            string currentBind = (cIdx >= 0 && cfg.CustomButtons != null && cIdx < cfg.CustomButtons.Count)
-                ? cfg.CustomButtons[cIdx].Binding
-                : "";
+            string currentBind = "";
+            if (InputRouter.EditingRadialSlice && cfg.RadialSlices != null && InputRouter.SelectedRadialSlice >= 0 && InputRouter.SelectedRadialSlice < cfg.RadialSlices.Count)
+                currentBind = cfg.RadialSlices[InputRouter.SelectedRadialSlice].Binding;
+            else if (InputRouter.SelectedCustomIndex >= 0 && cfg.CustomButtons != null && InputRouter.SelectedCustomIndex < cfg.CustomButtons.Count)
+                currentBind = cfg.CustomButtons[InputRouter.SelectedCustomIndex].Binding;
 
-            string title = $"PICK KEY / ACTION BINDING  (Current: {currentBind})";
-            Utils.DrawBorderStringFourWay(sb, font, title, panel.X + 18f, panel.Y + 13f, LauncherSkinLoader.GetStylePrimaryAccent(style), Color.Black, Vector2.Zero, 0.82f);
+            IReadOnlyList<string> modBinds = ProfileManager.GetRegisteredModKeybinds();
+            string title = InputRouter.KeyPickerModsTab
+                ? $"MOD KEYBINDS ({modBinds.Count} found)  |  Pg {InputRouter.ModKeybindPage + 1}"
+                : $"PICK KEY / ACTION  (Now: {ProfileManager.ShortLabelForBinding(currentBind)})";
+            Utils.DrawBorderStringFourWay(sb, font, title, panel.X + 18f, panel.Y + 13f, LauncherSkinLoader.GetStylePrimaryAccent(style), Color.Black, Vector2.Zero, 0.78f);
 
-            Rectangle closeR = EditStudioLayout.GetKeyPickerCloseRect().ToScreenRect(sw, sh);
-            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, closeR, "CLOSE", false, new Color(248, 113, 113), 0.92f, 0.68f);
+            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, EditStudioLayout.GetKeyPickerKeysTabRect().ToScreenRect(sw, sh), "KEYS", !InputRouter.KeyPickerModsTab, new Color(56, 189, 248), 0.92f, 0.66f);
+            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, EditStudioLayout.GetKeyPickerModsTabRect().ToScreenRect(sw, sh), $"MODS ({modBinds.Count})", InputRouter.KeyPickerModsTab, new Color(168, 85, 247), 0.92f, 0.64f);
+            if (InputRouter.KeyPickerModsTab)
+            {
+                LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, EditStudioLayout.GetKeyPickerPrevPageRect().ToScreenRect(sw, sh), "<", false, new Color(250, 204, 21), 0.92f, 0.72f);
+                LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, EditStudioLayout.GetKeyPickerNextPageRect().ToScreenRect(sw, sh), ">", false, new Color(250, 204, 21), 0.92f, 0.72f);
+            }
+            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, EditStudioLayout.GetKeyPickerCloseRect().ToScreenRect(sw, sh), "CLOSE", false, new Color(248, 113, 113), 0.92f, 0.66f);
+
+            if (InputRouter.KeyPickerModsTab)
+            {
+                if (modBinds.Count == 0)
+                {
+                    Utils.DrawBorderStringFourWay(sb, font, "No other mod keybinds detected in this world.", panel.X + 26f, panel.Y + 90f, new Color(148, 163, 184), Color.Black, Vector2.Zero, 0.85f);
+                    return;
+                }
+
+                int start = InputRouter.ModKeybindPage * EditStudioLayout.ModPickerPageSize;
+                for (int i = 0; i < EditStudioLayout.ModPickerPageSize; i++)
+                {
+                    int idx = start + i;
+                    if (idx >= modBinds.Count)
+                        break;
+
+                    string full = modBinds[idx];
+                    int slash = full.IndexOf('/');
+                    string modShort = slash > 0 ? full.Substring(0, Math.Min(slash, 9)) : "Mod";
+                    string disp = ProfileManager.GetModKeybindDisplayName(full);
+                    string cellText = $"{modShort}: {disp}";
+                    bool isCur = full.Equals(currentBind, StringComparison.OrdinalIgnoreCase);
+
+                    Rectangle cell = EditStudioLayout.GetModPickerCellRect(i).ToScreenRect(sw, sh);
+                    LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, cell, cellText, isCur, new Color(168, 85, 247), 0.90f, 0.62f);
+                }
+                return;
+            }
 
             string[] choices = ProfileManager.KeyPickerChoices;
             for (int i = 0; i < choices.Length; i++)
@@ -446,6 +519,38 @@ namespace UniversalKbmBridge.UI
                 string shortLbl = ProfileManager.ShortLabelForBinding(choice);
                 Color acc = i >= 43 ? new Color(52, 211, 153) : new Color(56, 189, 248);
                 LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, cell, shortLbl, isCur, acc, 0.88f, 0.68f);
+            }
+        }
+
+        private static void DrawRadialEditorModal(SpriteBatch sb, Texture2D pixel, DynamicSpriteFont font, BridgeConfig cfg)
+        {
+            int sw = Main.screenWidth;
+            int sh = Main.screenHeight;
+            BridgeVisualStyle style = cfg.VisualStyle;
+            Rectangle panel = EditStudioLayout.GetRadialEditorPanelRect().ToScreenRect(sw, sh);
+            LauncherSkinLoader.DrawStyledPanel(sb, pixel, style, panel, new Color(8, 13, 26) * 0.96f, new Color(250, 204, 21) * 0.90f, 16);
+
+            int count = cfg.RadialSlices?.Count ?? 0;
+            Utils.DrawBorderStringFourWay(sb, font, $"RADIAL WHEEL SLICES ({count}/8) — Tap a slice to edit", panel.X + 18f, panel.Y + 13f, LauncherSkinLoader.GetStylePrimaryAccent(style), Color.Black, Vector2.Zero, 0.80f);
+            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, EditStudioLayout.GetRadialEditorCloseRect().ToScreenRect(sw, sh), "DONE", true, new Color(56, 189, 248), 0.92f, 0.66f);
+
+            for (int i = 0; i < count && i < 8; i++)
+            {
+                RadialSlice s = cfg.RadialSlices[i];
+                if (s == null) continue;
+                bool sel = i == InputRouter.SelectedRadialSlice;
+                Color acc = ProfileManager.GetAccentColor(s.ColorIndex);
+                string text = $"#{i + 1}  {SafeLabel(s.Label, s.Binding, "ACT")}  ->  {ProfileManager.ShortLabelForBinding(s.Binding)}";
+                Rectangle cell = EditStudioLayout.GetRadialEditorSliceRect(i).ToScreenRect(sw, sh);
+                LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, cell, text, sel, acc, 0.92f, 0.72f, showStatusDot: true);
+            }
+
+            string[] acts = new[] { "+ ADD", "KEY / MOD", "RENAME", "COLOR", "DELETE" };
+            Color[] accs = new[] { new Color(52, 211, 153), new Color(250, 204, 21), new Color(56, 189, 248), new Color(168, 85, 247), new Color(248, 113, 113) };
+            for (int a = 0; a < 5; a++)
+            {
+                Rectangle r = EditStudioLayout.GetRadialEditorActionRect(a).ToScreenRect(sw, sh);
+                LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, r, acts[a], a == 0, accs[a], 0.92f, 0.70f);
             }
         }
 
@@ -589,7 +694,8 @@ namespace UniversalKbmBridge.UI
             var pillRect = new Rectangle(cx - pillW / 2, topY, pillW, pillH);
             bool activeDock = InputRouter.QuickDockExpanded || InputRouter.LayoutEditMode;
             Color dockAccent = InputRouter.LayoutEditMode ? new Color(250, 204, 21) : LauncherSkinLoader.GetStylePrimaryAccent(style);
-            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, pillRect, "KBM", activeDock, dockAccent, 0.86f, 0.76f, showStatusDot: true);
+            float kbmOp = (InputRouter.CleanScreenshotMode && !InputRouter.QuickDockExpanded) ? 0.30f : 0.86f;
+            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, pillRect, InputRouter.CleanScreenshotMode ? "CLN" : "KBM", activeDock, dockAccent, kbmOp, 0.74f, showStatusDot: !InputRouter.CleanScreenshotMode);
 
             if (selected)
             {
@@ -600,27 +706,31 @@ namespace UniversalKbmBridge.UI
             if (!InputRouter.QuickDockExpanded)
                 return;
 
-            int subW = Math.Max(78, (int)(Main.screenWidth * 0.056f));
+            int subW = Math.Max(74, (int)(Main.screenWidth * 0.054f));
             int subH = Math.Max(36, (int)(Main.screenHeight * 0.038f));
             float rowNormY = cfg.QuickDockY > 0.78f ? (cfg.QuickDockY - 0.052f) : (cfg.QuickDockY + 0.072f);
             int rowY = (int)(rowNormY * Main.screenHeight) - subH / 2;
-            float baseCx = Math.Clamp(cfg.QuickDockX, 0.16f, 0.84f);
+            float baseCx = Math.Clamp(cfg.QuickDockX, 0.19f, 0.81f);
+            const float step = 0.060f;
+            float x0 = baseCx - step * 2.5f;
 
-            int x1 = (int)((baseCx - 0.124f) * Main.screenWidth) - subW / 2;
-            int x2 = (int)((baseCx - 0.062f) * Main.screenWidth) - subW / 2;
-            int x3 = (int)(baseCx * Main.screenWidth) - subW / 2;
-            int x4 = (int)((baseCx + 0.062f) * Main.screenWidth) - subW / 2;
-            int x5 = (int)((baseCx + 0.124f) * Main.screenWidth) - subW / 2;
+            int x1 = (int)((x0 + step * 0f) * Main.screenWidth) - subW / 2;
+            int x2 = (int)((x0 + step * 1f) * Main.screenWidth) - subW / 2;
+            int x3 = (int)((x0 + step * 2f) * Main.screenWidth) - subW / 2;
+            int x4 = (int)((x0 + step * 3f) * Main.screenWidth) - subW / 2;
+            int x5 = (int)((x0 + step * 4f) * Main.screenWidth) - subW / 2;
+            int x6 = (int)((x0 + step * 5f) * Main.screenWidth) - subW / 2;
 
-            // Subtle styled dock tray framing the 5 expanded sub-pills
-            var trayRect = new Rectangle(x1 - 7, rowY - 5, (x5 + subW) - x1 + 14, subH + 10);
+            // Subtle styled dock tray framing the 6 expanded sub-pills
+            var trayRect = new Rectangle(x1 - 7, rowY - 5, (x6 + subW) - x1 + 14, subH + 10);
             LauncherSkinLoader.DrawStyledPanel(sb, pixel, style, trayRect, new Color(7, 12, 24) * 0.78f, dockAccent * 0.55f, 12);
 
-            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, new Rectangle(x1, rowY, subW, subH), "EDIT", InputRouter.LayoutEditMode, new Color(250, 204, 21), 0.90f, 0.74f, showStatusDot: true);
-            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, new Rectangle(x2, rowY, subW, subH), "SENS", InputRouter.SensPanelOpen, new Color(168, 85, 247), 0.90f, 0.74f, showStatusDot: true);
-            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, new Rectangle(x3, rowY, subW, subH), "HUD", LiveInputHud.Visible, new Color(56, 189, 248), 0.90f, 0.74f, showStatusDot: true);
-            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, new Rectangle(x4, rowY, subW, subH), "LOCK", VirtualKbmEmitter.IsLockLatched, new Color(251, 146, 60), 0.90f, 0.74f, showStatusDot: true);
-            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, new Rectangle(x5, rowY, subW, subH), "HIDE", cfg.AutoHideLauncherOverlay || cfg.LockPcHudOnTouch, new Color(16, 185, 129), 0.90f, 0.74f, showStatusDot: true);
+            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, new Rectangle(x1, rowY, subW, subH), "EDIT", InputRouter.LayoutEditMode, new Color(250, 204, 21), 0.90f, 0.72f, showStatusDot: true);
+            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, new Rectangle(x2, rowY, subW, subH), "SENS", InputRouter.SensPanelOpen, new Color(168, 85, 247), 0.90f, 0.72f, showStatusDot: true);
+            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, new Rectangle(x3, rowY, subW, subH), "HUD", LiveInputHud.Visible, new Color(56, 189, 248), 0.90f, 0.72f, showStatusDot: true);
+            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, new Rectangle(x4, rowY, subW, subH), "LOCK", VirtualKbmEmitter.IsLockLatched, new Color(251, 146, 60), 0.90f, 0.72f, showStatusDot: true);
+            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, new Rectangle(x5, rowY, subW, subH), "HIDE", cfg.AutoHideLauncherOverlay || cfg.LockPcHudOnTouch, new Color(16, 185, 129), 0.90f, 0.72f, showStatusDot: true);
+            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, new Rectangle(x6, rowY, subW, subH), "CLN", InputRouter.CleanScreenshotMode, new Color(244, 114, 182), 0.90f, 0.72f, showStatusDot: true);
         }
 
         private static void DrawTouchButton(
@@ -641,7 +751,9 @@ namespace UniversalKbmBridge.UI
             Color accent,
             float opacity,
             bool circular,
-            Texture2D nativeGlyph)
+            Texture2D nativeGlyph,
+            Item dynamicItem = null,
+            int stackCount = 0)
         {
             int cx = (int)(normX * Main.screenWidth);
             int cy = (int)(normY * Main.screenHeight);
@@ -667,26 +779,35 @@ namespace UniversalKbmBridge.UI
                     OverlayTheme.DrawGlassPanel(sb, pixel, outline, Color.Transparent, new Color(250, 204, 21) * 0.72f, ornateSquare ? 12 : effR);
                 }
             }
-            else if (style == BridgeVisualStyle.DefaultSvg)
+            else if (style == BridgeVisualStyle.DefaultSvg || style == BridgeVisualStyle.ClassicPe)
             {
-                OverlayTheme.DrawButtonShell(sb, pixel, cx, cy, radiusPx, true, active, latchedToggle, selected, editMode,
-                    active || latchedToggle ? LauncherSkinLoader.SvgHighlight : LauncherSkinLoader.SvgBorder, opacity);
+                Color discCol = style == BridgeVisualStyle.ClassicPe
+                    ? (active || latchedToggle ? LauncherSkinLoader.PeHighlight : LauncherSkinLoader.PeTrim)
+                    : (active || latchedToggle ? LauncherSkinLoader.SvgHighlight : LauncherSkinLoader.SvgBorder);
+                OverlayTheme.DrawButtonShell(sb, pixel, cx, cy, radiusPx, true, active, latchedToggle, selected, editMode, discCol, opacity);
             }
             else
             {
                 OverlayTheme.DrawButtonShell(sb, pixel, cx, cy, radiusPx, circular, active, latchedToggle, selected, editMode, accent, opacity);
             }
 
-            if (nativeGlyph != null)
+            float maxItemOrGlyph = size * (string.IsNullOrEmpty(subCaption) ? 0.60f : 0.46f);
+            int iconYOff = string.IsNullOrEmpty(subCaption) ? 0 : -(int)(effR * 0.16f);
+            float itemAlpha = Math.Min(1f, opacity + (active ? 0.28f : 0.20f));
+
+            if (dynamicItem != null && TryDrawDynamicItemSprite(sb, dynamicItem, cx, cy + iconYOff, maxItemOrGlyph, itemAlpha))
+            {
+                // Drawn live held/action item sprite centered inside the button
+            }
+            else if (nativeGlyph != null)
             {
                 float maxIcon = size * (string.IsNullOrEmpty(subCaption) ? 0.64f : 0.48f);
                 float iconAspect = nativeGlyph.Width / (float)Math.Max(1, nativeGlyph.Height);
                 int iw = iconAspect >= 1f ? (int)maxIcon : (int)(maxIcon * iconAspect);
                 int ih = iconAspect >= 1f ? (int)(maxIcon / iconAspect) : (int)maxIcon;
-                int iyOff = string.IsNullOrEmpty(subCaption) ? 0 : -(int)(effR * 0.16f);
 
                 Color gTint = Color.White * Math.Min(1f, opacity + (active ? 0.25f : 0.16f));
-                sb.Draw(nativeGlyph, new Rectangle(cx - iw / 2, cy - ih / 2 + iyOff, iw, ih), gTint);
+                sb.Draw(nativeGlyph, new Rectangle(cx - iw / 2, cy - ih / 2 + iconYOff, iw, ih), gTint);
             }
             else
             {
@@ -718,20 +839,143 @@ namespace UniversalKbmBridge.UI
                     textScale);
             }
 
+            if (stackCount > 1)
+            {
+                string stText = stackCount > 999 ? "999+" : stackCount.ToString();
+                float stScale = Math.Clamp(effR / 78f, 0.52f, 0.82f);
+                Vector2 stSz = font.MeasureString(stText) * stScale;
+                Utils.DrawBorderStringFourWay(
+                    sb,
+                    font,
+                    stText,
+                    cx + effR - stSz.X - 7f,
+                    cy + effR - stSz.Y - 5f,
+                    Color.White * Math.Min(1f, opacity + 0.25f),
+                    Color.Black * 0.92f,
+                    Vector2.Zero,
+                    stScale);
+            }
+
             if (!string.IsNullOrEmpty(subCaption))
             {
                 float subScale = Math.Clamp(effR / 92f, 0.44f, 0.72f);
                 Vector2 ssz = font.MeasureString(subCaption) * subScale;
+                Color subCol = subCaption == "AUTO" ? new Color(250, 204, 21) : new Color(226, 232, 240);
                 Utils.DrawBorderStringFourWay(
                     sb,
                     font,
                     subCaption,
                     cx - ssz.X * 0.5f,
                     cy + effR - ssz.Y - 6f,
-                    new Color(226, 232, 240),
+                    subCol,
                     Color.Black * 0.88f,
                     Vector2.Zero,
                     subScale);
+            }
+        }
+
+        private static Item ResolveDynamicButtonItem(BridgeConfig cfg, SpecialBindingKind kind)
+        {
+            if (cfg == null || !cfg.ShowHeldItemOnLmb || Main.gameMenu)
+                return null;
+
+            try
+            {
+                if (Main.myPlayer < 0 || Main.myPlayer >= Main.maxPlayers)
+                    return null;
+
+                Player player = Main.LocalPlayer;
+                if (player == null || !player.active)
+                    return null;
+
+                Item item = null;
+                if (kind == SpecialBindingKind.MouseLeft)
+                {
+                    item = player.HeldItem;
+                }
+                else if (kind == SpecialBindingKind.MouseRight)
+                {
+                    if (player.cursorItemIconEnabled && player.cursorItemIconID > 0
+                        && Terraria.ID.ContentSamples.ItemsByType.TryGetValue(player.cursorItemIconID, out Item ctxItem)
+                        && ctxItem != null && !ctxItem.IsAir)
+                    {
+                        item = ctxItem;
+                    }
+                }
+                else if (kind == SpecialBindingKind.Grapple)
+                {
+                    item = player.QuickGrapple_GetItemToUse();
+                }
+                else if (kind == SpecialBindingKind.QuickMount)
+                {
+                    item = (player.miscEquips != null && player.miscEquips.Length > 3) ? player.miscEquips[3] : null;
+                }
+                else if (kind == SpecialBindingKind.QuickHeal)
+                {
+                    item = player.QuickHeal_GetItemToUse();
+                }
+                else if (kind == SpecialBindingKind.QuickMana)
+                {
+                    item = player.QuickMana_GetItemToUse();
+                }
+
+                return (item != null && !item.IsAir && item.type > 0 && item.type < TextureAssets.Item.Length)
+                    ? item
+                    : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static bool TryDrawDynamicItemSprite(SpriteBatch sb, Item item, int cx, int cy, float maxSize, float alpha)
+        {
+            if (item == null || item.IsAir || item.type <= 0 || item.type >= TextureAssets.Item.Length || maxSize <= 4f)
+                return false;
+
+            try
+            {
+                Main.instance?.LoadItem(item.type);
+                Texture2D tex = TextureAssets.Item[item.type]?.Value;
+                if (tex == null || tex.Width <= 0 || tex.Height <= 0)
+                    return false;
+
+                Rectangle frame = Main.itemAnimations != null
+                    && item.type < Main.itemAnimations.Length
+                    && Main.itemAnimations[item.type] != null
+                    ? Main.itemAnimations[item.type].GetFrame(tex)
+                    : tex.Frame();
+
+                if (frame.Width <= 0 || frame.Height <= 0)
+                    return false;
+
+                float scale = maxSize / Math.Max(frame.Width, frame.Height);
+                Vector2 origin = new Vector2(frame.Width * 0.5f, frame.Height * 0.5f);
+                Vector2 pos = new Vector2(cx, cy);
+
+                // Subtle drop shadow so light items (stars, torches, tools) pop cleanly on any plate
+                sb.Draw(tex, pos + new Vector2(2f, 2f), frame, Color.Black * (0.58f * alpha), 0f, origin, scale, SpriteEffects.None, 0f);
+
+                Color drawCol = item.GetAlpha(Color.White);
+                if (drawCol.A == 0)
+                    drawCol = Color.White;
+                if (item.color != default(Color))
+                {
+                    Color tinted = item.GetColor(Color.White);
+                    drawCol = new Color(
+                        (byte)((drawCol.R * tinted.R) / 255),
+                        (byte)((drawCol.G * tinted.G) / 255),
+                        (byte)((drawCol.B * tinted.B) / 255),
+                        drawCol.A);
+                }
+
+                sb.Draw(tex, pos, frame, drawCol * alpha, 0f, origin, scale, SpriteEffects.None, 0f);
+                return true;
+            }
+            catch
+            {
+                return false;
             }
         }
 
