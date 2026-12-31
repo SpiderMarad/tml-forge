@@ -24,6 +24,10 @@ namespace UniversalKbmBridge.UI
         public const int KeyPickerCols = 10;
         public const int KeyPickerRows = 6;
 
+        public const int ModPickerCols = 3;
+        public const int ModPickerRows = 8;
+        public const int ModPickerPageSize = ModPickerCols * ModPickerRows;
+
         public static NormRect GetToolbarPanelRect()
         {
             return new NormRect(0.11f, 0.112f, 0.78f, 0.212f);
@@ -51,14 +55,35 @@ namespace UniversalKbmBridge.UI
             return new NormRect(x, y, btnW, 0.058f);
         }
 
+        // --- Key & Auto-Discovered Mod Keybind Picker ---
         public static NormRect GetKeyPickerPanelRect()
         {
-            return new NormRect(0.08f, 0.334f, 0.84f, 0.580f);
+            return new NormRect(0.08f, 0.334f, 0.84f, 0.585f);
+        }
+
+        public static NormRect GetKeyPickerKeysTabRect()
+        {
+            return new NormRect(0.555f, 0.346f, 0.082f, 0.048f);
+        }
+
+        public static NormRect GetKeyPickerModsTabRect()
+        {
+            return new NormRect(0.643f, 0.346f, 0.095f, 0.048f);
+        }
+
+        public static NormRect GetKeyPickerPrevPageRect()
+        {
+            return new NormRect(0.744f, 0.346f, 0.036f, 0.048f);
+        }
+
+        public static NormRect GetKeyPickerNextPageRect()
+        {
+            return new NormRect(0.784f, 0.346f, 0.036f, 0.048f);
         }
 
         public static NormRect GetKeyPickerCloseRect()
         {
-            return new NormRect(0.825f, 0.346f, 0.080f, 0.048f);
+            return new NormRect(0.826f, 0.346f, 0.079f, 0.048f);
         }
 
         public static NormRect GetKeyPickerCellRect(int index)
@@ -66,9 +91,9 @@ namespace UniversalKbmBridge.UI
             int row = index / KeyPickerCols;
             int col = index % KeyPickerCols;
             const float startX = 0.095f;
-            const float startY = 0.406f;
+            const float startY = 0.408f;
             const float totalW = 0.810f;
-            const float totalH = 0.492f;
+            const float totalH = 0.494f;
             const float gapX = 0.007f;
             const float gapY = 0.010f;
             float cellW = (totalW - gapX * (KeyPickerCols - 1)) / KeyPickerCols;
@@ -76,7 +101,58 @@ namespace UniversalKbmBridge.UI
             return new NormRect(startX + col * (cellW + gapX), startY + row * (cellH + gapY), cellW, cellH);
         }
 
-        // Compact top-only Android Rename bar (3 clean buttons: CANCEL | CLEAR | SAVE)
+        public static NormRect GetModPickerCellRect(int index)
+        {
+            int row = index / ModPickerCols;
+            int col = index % ModPickerCols;
+            const float startX = 0.095f;
+            const float startY = 0.408f;
+            const float totalW = 0.810f;
+            const float totalH = 0.494f;
+            const float gapX = 0.010f;
+            const float gapY = 0.008f;
+            float cellW = (totalW - gapX * (ModPickerCols - 1)) / ModPickerCols;
+            float cellH = (totalH - gapY * (ModPickerRows - 1)) / ModPickerRows;
+            return new NormRect(startX + col * (cellW + gapX), startY + row * (cellH + gapY), cellW, cellH);
+        }
+
+        // --- Visual Radial Wheel SLICES Editor ---
+        public static NormRect GetRadialEditorPanelRect()
+        {
+            return new NormRect(0.14f, 0.334f, 0.72f, 0.575f);
+        }
+
+        public static NormRect GetRadialEditorCloseRect()
+        {
+            return new NormRect(0.765f, 0.346f, 0.080f, 0.048f);
+        }
+
+        public static NormRect GetRadialEditorSliceRect(int index)
+        {
+            int row = index / 2;
+            int col = index % 2;
+            const float startX = 0.160f;
+            const float startY = 0.410f;
+            const float totalW = 0.680f;
+            const float totalH = 0.390f;
+            const float gapX = 0.014f;
+            const float gapY = 0.012f;
+            float w = (totalW - gapX) / 2f;
+            float h = (totalH - gapY * 3f) / 4f;
+            return new NormRect(startX + col * (w + gapX), startY + row * (h + gapY), w, h);
+        }
+
+        public static NormRect GetRadialEditorActionRect(int index)
+        {
+            // 5 action buttons across bottom: + ADD | KEY | NAME | CLR | DEL
+            const float startX = 0.160f;
+            const float totalW = 0.680f;
+            const float gap = 0.010f;
+            float w = (totalW - gap * 4f) / 5f;
+            return new NormRect(startX + index * (w + gap), 0.822f, w, 0.068f);
+        }
+
+        // --- Compact top-only Android Rename bar (3 clean buttons: CANCEL | CLEAR | SAVE) ---
         public static NormRect GetRenamePanelRect()
         {
             return new NormRect(0.16f, 0.050f, 0.68f, 0.235f);
@@ -102,13 +178,13 @@ namespace UniversalKbmBridge.UI
             return new NormRect(0.590f, 0.205f, 0.230f, 0.066f);
         }
 
-        // Live Sensitivity & Style Mini-Panel (toggled from Quick Dock -> SENS)
+        // --- Live Sensitivity, Gyro & Style Mini-Panel (Quick Dock -> SENS) ---
         public static NormRect GetSensPanelRect(float dockX, float dockY)
         {
-            const float w = 0.36f;
-            const float h = 0.415f;
-            float x = Math.Clamp(dockX - w * 0.5f, 0.06f, 0.94f - w);
-            float y = dockY > 0.52f ? Math.Max(0.04f, dockY - h - 0.095f) : Math.Min(0.54f, dockY + 0.115f);
+            const float w = 0.39f;
+            const float h = 0.485f;
+            float x = Math.Clamp(dockX - w * 0.5f, 0.05f, 0.95f - w);
+            float y = dockY > 0.50f ? Math.Max(0.03f, dockY - h - 0.095f) : Math.Min(0.47f, dockY + 0.115f);
             return new NormRect(x, y, w, h);
         }
 
@@ -119,31 +195,28 @@ namespace UniversalKbmBridge.UI
 
         public static NormRect GetSensRowMinusRect(NormRect panel, int row)
         {
-            float y = panel.Y + 0.068f + row * 0.066f;
-            return new NormRect(panel.X + panel.W - 0.155f, y, 0.046f, 0.052f);
+            float y = panel.Y + 0.066f + row * 0.066f;
+            return new NormRect(panel.X + panel.W - 0.158f, y, 0.046f, 0.052f);
         }
 
         public static NormRect GetSensRowPlusRect(NormRect panel, int row)
         {
-            float y = panel.Y + 0.068f + row * 0.066f;
-            return new NormRect(panel.X + panel.W - 0.056f, y, 0.046f, 0.052f);
+            float y = panel.Y + 0.066f + row * 0.066f;
+            return new NormRect(panel.X + panel.W - 0.058f, y, 0.046f, 0.052f);
         }
 
-        public static NormRect GetSensAccelRect(NormRect panel)
+        public static NormRect GetSensToggleRect(NormRect panel, int col)
         {
-            return new NormRect(panel.X + 0.014f, panel.Y + 0.272f, (panel.W - 0.038f) * 0.54f, 0.056f);
-        }
-
-        public static NormRect GetSensInvertYRect(NormRect panel)
-        {
-            float w1 = (panel.W - 0.038f) * 0.54f;
-            float w2 = (panel.W - 0.038f) - w1;
-            return new NormRect(panel.X + 0.024f + w1, panel.Y + 0.272f, w2, 0.056f);
+            // 3 toggles across row 4: ACCEL | INV-Y | GYRO
+            float innerW = panel.W - 0.028f;
+            const float gap = 0.008f;
+            float w = (innerW - gap * 2f) / 3f;
+            return new NormRect(panel.X + 0.014f + col * (w + gap), panel.Y + 0.336f, w, 0.058f);
         }
 
         public static NormRect GetSensStyleRect(NormRect panel)
         {
-            return new NormRect(panel.X + 0.014f, panel.Y + 0.342f, panel.W - 0.028f, 0.058f);
+            return new NormRect(panel.X + 0.014f, panel.Y + 0.408f, panel.W - 0.028f, 0.060f);
         }
     }
 }
