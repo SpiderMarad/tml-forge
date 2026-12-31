@@ -199,11 +199,11 @@ namespace UniversalKbmBridge.Core
                     MonoModHooks.Add(kbGetState1, new Func<Func<PlayerIndex, KeyboardState>, PlayerIndex, KeyboardState>(Hook_KeyboardGetState1));
 
                 _hooksRegistered = true;
-                logger?.Info("UniversalKbmBridge v0.8.1: Registered latched Mouse & Keyboard virtual emitter hooks.");
+                logger?.Info("UniversalKbmBridge v0.8.2: Registered latched Mouse & Keyboard virtual emitter hooks.");
             }
             catch (Exception ex)
             {
-                logger?.Error($"UniversalKbmBridge v0.8.1: Failed to register emitter hooks: {ex}");
+                logger?.Error($"UniversalKbmBridge v0.8.2: Failed to register emitter hooks: {ex}");
             }
         }
 
@@ -696,10 +696,9 @@ namespace UniversalKbmBridge.Core
             // When MobileLauncher.Gameplay direct KB/M hooks are active, zero synthetic keep-alive keys are needed
             bool enableKeepAlive = cfg != null
                 && cfg.EnableBridge
-                && cfg.LockPcHudOnTouch
+                && (cfg.LockPcHudOnTouch || (snapshot != null && snapshot.GamePadConnected && cfg.AutoHideTouchOnGamepad))
                 && !LauncherOverlaySuppressor.IsDirectLauncherKbmHooked
                 && snapshot != null
-                && !snapshot.GamePadConnected
                 && RawInputCollector.IsSafeForPcKeepAlive();
 
             if (!enableKeepAlive)
