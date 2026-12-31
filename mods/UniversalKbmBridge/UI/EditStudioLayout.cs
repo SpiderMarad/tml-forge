@@ -218,5 +218,11 @@ namespace UniversalKbmBridge.UI
         {
             return new NormRect(panel.X + 0.014f, panel.Y + 0.408f, panel.W - 0.028f, 0.060f);
         }
+
+        // --- Fullscreen Map Close Button (top-left clear zone, zero overlap with TerraVoxel Surface/Compass/Tools) ---
+        public static NormRect GetMapCloseButtonRect()
+        {
+            return new NormRect(0.024f, 0.032f, 0.118f, 0.068f);
+        }
     }
 }
