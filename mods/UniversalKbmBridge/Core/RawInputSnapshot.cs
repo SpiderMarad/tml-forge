@@ -148,9 +148,11 @@ namespace UniversalKbmBridge.Core
         public float JoystickKnobX; // [-1..1]
         public float JoystickKnobY; // [-1..1]
 
-        // Dynamic custom keys emitted from CustomButtons
+        // Dynamic custom keys & auto-discovered ModKeybinds emitted from CustomButtons
         public readonly List<Keys> ExtraKeys = new List<Keys>(8);
+        public readonly List<string> ExtraModKeybinds = new List<string>(4);
         public readonly List<int> ActiveCustomButtonIndices = new List<int>(8);
+        public bool AutoMineLatched;
 
         // Visual feedback for virtual touch overlay
         public bool BtnInvActive;
@@ -169,6 +171,12 @@ namespace UniversalKbmBridge.Core
         {
             if (key != Keys.None && !ExtraKeys.Contains(key))
                 ExtraKeys.Add(key);
+        }
+
+        public void AddModKeybind(string fullName)
+        {
+            if (!string.IsNullOrEmpty(fullName) && !ExtraModKeybinds.Contains(fullName))
+                ExtraModKeybinds.Add(fullName);
         }
 
         public void MarkCustomActive(int idx)
