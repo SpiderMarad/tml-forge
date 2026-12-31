@@ -1,4 +1,4 @@
 displayName = Universal KB/M Bridge
 author = _hum_an00
-version = 0.8.1
+version = 0.8.2
 side = Client
