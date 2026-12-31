@@ -110,7 +110,7 @@ namespace UniversalKbmBridge
         public override CommandType Type => CommandType.Chat;
         public override string Command => "kbm";
         public override string Usage => "/kbm [edit|add|rename|resize|bind|del|list|hud|hide|probe|reset]";
-        public override string Description => "Control Universal KB/M Bridge v0.7.3 (add/rename/resize/bind custom touch buttons, edit studio, auto-hide).";
+        public override string Description => "Control Universal KB/M Bridge v0.8.0 (add/rename/resize/bind custom touch buttons, edit studio, auto-hide).";
 
         public override void Action(CommandCaller caller, string input, string[] args)
         {
@@ -243,6 +243,7 @@ namespace UniversalKbmBridge
                             if (s == "fargo") cfg.VisualStyle = BridgeVisualStyle.Fargo;
                             else if (s == "calamity" || s == "calam" || s == "cal") cfg.VisualStyle = BridgeVisualStyle.Calamity;
                             else if (s == "svg" || s == "default" || s == "defaultsvg") cfg.VisualStyle = BridgeVisualStyle.DefaultSvg;
+                            else if (s == "pe" || s == "classic" || s == "classicpe") cfg.VisualStyle = BridgeVisualStyle.ClassicPe;
                             else if (s == "glass" || s == "frosted") cfg.VisualStyle = BridgeVisualStyle.Glass;
                             else cfg.VisualStyle = LauncherSkinLoader.NextStyle(cfg.VisualStyle);
                             InputRouter.SaveConfigNow(cfg);
@@ -252,6 +253,44 @@ namespace UniversalKbmBridge
                         {
                             InputRouter.CycleVisualStyle(cfg);
                         }
+                    }
+                    break;
+
+                case "itemicon":
+                case "held":
+                    if (cfg != null)
+                    {
+                        cfg.ShowHeldItemOnLmb = !cfg.ShowHeldItemOnLmb;
+                        InputRouter.SaveConfigNow(cfg);
+                        Main.NewText($"Dynamic Held Item on LMB/Actions: {(cfg.ShowHeldItemOnLmb ? "ON" : "OFF")}", new Color(56, 189, 248));
+                    }
+                    break;
+
+                case "gyro":
+                    HandleGyroCommand(cfg, args);
+                    break;
+
+                case "clean":
+                case "cln":
+                    InputRouter.CleanScreenshotMode = !InputRouter.CleanScreenshotMode;
+                    Main.NewText($"Clean Screenshot Mode: {(InputRouter.CleanScreenshotMode ? "ON (tap faint CLN pill to restore)" : "OFF")}", new Color(56, 189, 248));
+                    break;
+
+                case "fade":
+                    if (cfg != null)
+                    {
+                        cfg.EnableIdleAutoFade = !cfg.EnableIdleAutoFade;
+                        InputRouter.SaveConfigNow(cfg);
+                        Main.NewText($"Idle Auto-Fade: {(cfg.EnableIdleAutoFade ? $"ON ({cfg.IdleFadeSeconds:0.0}s -> {(int)(cfg.IdleFadeOpacity * 100f)}%)" : "OFF")}", new Color(56, 189, 248));
+                    }
+                    break;
+
+                case "hotbar":
+                    if (cfg != null)
+                    {
+                        cfg.UseLauncherHotbarLayout = !cfg.UseLauncherHotbarLayout;
+                        InputRouter.SaveConfigNow(cfg);
+                        Main.NewText($"Pocket Launcher Hotbar Layout (Vertical/Horizontal): {(cfg.UseLauncherHotbarLayout ? "FOLLOW LAUNCHER SETTINGS" : "VANILLA PC HORIZONTAL")}", new Color(110, 231, 183));
                     }
                     break;
 
@@ -385,7 +424,7 @@ namespace UniversalKbmBridge
 
                 default:
                     int btnCount = cfg?.CustomButtons?.Count ?? 0;
-                    Main.NewText($"Universal KB/M Bridge v0.7.3 | Mode={VirtualKbmEmitter.State.Mode} | CustomBtns={btnCount} | Hide={LauncherOverlaySuppressor.StatusSummary}", new Color(56, 189, 248));
+                    Main.NewText($"Universal KB/M Bridge v0.8.0 | Mode={VirtualKbmEmitter.State.Mode} | CustomBtns={btnCount} | Hide={LauncherOverlaySuppressor.StatusSummary}", new Color(56, 189, 248));
                     Main.NewText("Commands: /kbm [edit|add <Name> <Key> [size] [toggle]|rename <#> <Name>|resize <#|lmb|stick> <0.5-2.2>|bind <#> <Key>|del <#>|list]", new Color(148, 163, 184));
                     break;
             }
@@ -568,6 +607,60 @@ namespace UniversalKbmBridge
             }
 
             return -1;
+        }
+
+        private static void HandleGyroCommand(BridgeConfig cfg, string[] args)
+        {
+            if (cfg == null)
+                return;
+
+            string sub = args.Length >= 2 ? args[1].Trim().ToLowerInvariant() : "toggle";
+            switch (sub)
+            {
+                case "on":
+                    cfg.EnableGyroLook = true;
+                    break;
+                case "off":
+                    cfg.EnableGyroLook = false;
+                    break;
+                case "swap":
+                    cfg.GyroSwapAxes = !cfg.GyroSwapAxes;
+                    InputRouter.SaveConfigNow(cfg);
+                    Main.NewText($"Gyro Swap Axes (Phone/Tablet): {(cfg.GyroSwapAxes ? "SWAPPED" : "STANDARD")}", new Color(56, 189, 248));
+                    return;
+                case "invertx":
+                    cfg.GyroInvertX = !cfg.GyroInvertX;
+                    InputRouter.SaveConfigNow(cfg);
+                    Main.NewText($"Gyro Invert X: {(cfg.GyroInvertX ? "ON" : "OFF")}", new Color(56, 189, 248));
+                    return;
+                case "inverty":
+                    cfg.GyroInvertY = !cfg.GyroInvertY;
+                    InputRouter.SaveConfigNow(cfg);
+                    Main.NewText($"Gyro Invert Y: {(cfg.GyroInvertY ? "ON" : "OFF")}", new Color(56, 189, 248));
+                    return;
+                case "sens":
+                    if (args.Length >= 3 && float.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float gs))
+                    {
+                        cfg.GyroSensitivity = Math.Clamp(gs, 0.10f, 4.00f);
+                        InputRouter.SaveConfigNow(cfg);
+                        Main.NewText($"Gyro Sensitivity -> {cfg.GyroSensitivity:0.00}x", new Color(110, 231, 183));
+                    }
+                    else
+                    {
+                        Main.NewText("Usage: /kbm gyro sens <0.1..4.0>", new Color(250, 204, 21));
+                    }
+                    return;
+                case "status":
+                    Main.NewText($"Gyro: {(cfg.EnableGyroLook ? "ON" : "OFF")} | HW={AndroidGyroProvider.StatusSummary} | Sens={cfg.GyroSensitivity:0.00}x | Swap={cfg.GyroSwapAxes}", new Color(56, 189, 248));
+                    return;
+                default:
+                    cfg.EnableGyroLook = !cfg.EnableGyroLook;
+                    break;
+            }
+
+            AndroidGyroProvider.EnsureRunning(cfg.EnableGyroLook && cfg.EnableBridge);
+            InputRouter.SaveConfigNow(cfg);
+            Main.NewText($"Android Gyroscope 3D Aim: {(cfg.EnableGyroLook ? $"ON ({AndroidGyroProvider.StatusSummary})" : "OFF")}", new Color(56, 189, 248));
         }
 
         private static void HandleRadialCommand(BridgeConfig cfg, string[] args)
