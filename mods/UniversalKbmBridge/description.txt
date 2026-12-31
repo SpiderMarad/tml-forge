@@ -1,3 +1,3 @@
-Universal KB/M Bridge (v0.8.2)
+Universal KB/M Bridge (v0.8.3)
 Standalone touch, Android Gyro & physical GamePad bridge for PC keyboard/mouse-only mods on tML Pocket Launcher 0.2.1 & 0.2.2+.
-v0.8.2 fixes the physical controller HUD glitch/flicker so Pocket Launcher's touch controls never flash back on screen while a wired or Bluetooth controller is connected, removes the built-in procedural icon picker & lame icons completely, and automatically displays the crisp Eye icon by default whenever you add or select an F5 button.
+v0.8.3 fixes tiny UI scaling when a controller connects, upgrades the faint neon-glowing controller indicator with a frosted dark backing and thicker contour so it is always clearly visible, and fixes controller disconnect recovery & 3D camera spin (instant KBM return + triple-reference center lock sync + stale Android gamepad touch-reclaim).
