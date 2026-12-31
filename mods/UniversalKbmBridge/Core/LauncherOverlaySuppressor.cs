@@ -29,6 +29,9 @@ namespace UniversalKbmBridge.Core
         [ThreadStatic]
         private static bool _bypassUseNativeHook;
 
+        [ThreadStatic]
+        private static bool _forceMobileUiScale;
+
         private static bool _initialized;
         private static bool _suppressingNow;
         private static bool _lockPcHudNow;
@@ -296,11 +299,11 @@ namespace UniversalKbmBridge.Core
                     }
                 }
 
-                logger?.Info($"UniversalKbmBridge v0.8.2: LauncherOverlaySuppressor DirectML={_directLauncherKbmHooked}, TouchPanelHook={_touchPanelHooked}, scanned {_launcherAssemblies.Count} launcher asm(s), hooked {_hookedTargets.Count} target(s).");
+                logger?.Info($"UniversalKbmBridge v0.8.3: LauncherOverlaySuppressor DirectML={_directLauncherKbmHooked}, TouchPanelHook={_touchPanelHooked}, scanned {_launcherAssemblies.Count} launcher asm(s), hooked {_hookedTargets.Count} target(s).");
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.8.2: LauncherOverlaySuppressor load warning: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.8.3: LauncherOverlaySuppressor load warning: {ex.Message}");
             }
         }
 
@@ -337,7 +340,7 @@ namespace UniversalKbmBridge.Core
             bool hasGamepad = snap != null && snap.GamePadConnected;
             bool gamepadSuppress = hasGamepad && cfg.AutoHideTouchOnGamepad;
 
-            // CRITICAL FIX (v0.8.2): Keep Pocket Launcher overlay suppression LOCKED ON while a physical controller
+            // CRITICAL FIX (v0.8.3): Keep Pocket Launcher overlay suppression LOCKED ON while a physical controller
             // is connected so virtual KB/M look/keys never cause Pocket Launcher to glitch/flash its touch HUD back on screen!
             bool wantLockPcHud = inWorldNotMenu && (cfg.LockPcHudOnTouch || gamepadSuppress) && modeAllowed;
             bool wantSuppress = inWorldNotMenu && (cfg.AutoHideLauncherOverlay || cfg.LockPcHudOnTouch || gamepadSuppress) && modeAllowed;
@@ -412,7 +415,7 @@ namespace UniversalKbmBridge.Core
 
         public static void PrintProbeReport(bool verbose = false)
         {
-            Main.NewText($"[KBM Probe v0.8.2] Suppress={StatusSummary} | NativeKB={(CanShowNativeKeyboard ? "OK" : "n/a")}", new Color(56, 189, 248));
+            Main.NewText($"[KBM Probe v0.8.3] Suppress={StatusSummary} | NativeKB={(CanShowNativeKeyboard ? "OK" : "n/a")}", new Color(56, 189, 248));
             Main.NewText($"  Launcher Asms ({_launcherAssemblies.Count}): {(_launcherAssemblies.Count > 0 ? string.Join(", ", _launcherAssemblies) : "none matched")}", new Color(203, 213, 225));
             Main.NewText($"  Matched Layers ({_matchedLayers.Count}): {(_matchedLayers.Count > 0 ? string.Join(", ", _matchedLayers) : "none")}", new Color(110, 231, 183));
             Main.NewText($"  Hooked Targets ({_hookedTargets.Count}): {(_hookedTargets.Count > 0 ? string.Join(", ", _hookedTargets) : "none")}", new Color(250, 204, 21));
@@ -703,6 +706,9 @@ namespace UniversalKbmBridge.Core
                         {
                             MonoModHooks.Add(useNativeGet, new Func<Func<bool>, bool>(orig =>
                             {
+                                // Always keep Pocket Launcher mobile UI scale even when a physical controller sets UsingGamepad=true
+                                if (_forceMobileUiScale)
+                                    return false;
                                 if (_bypassUseNativeHook || Main.ingameOptionsWindow || Main.inFancyUI)
                                     return PlayerInput.UsingGamepad;
                                 if (_suppressingNow && !IsLauncherHudEditorOpen())
@@ -732,6 +738,8 @@ namespace UniversalKbmBridge.Core
                         {
                             MonoModHooks.Add(preferNative, new Func<Func<bool, bool, bool, bool>, bool, bool, bool, bool>((orig, gp, kbm, autoHide) =>
                             {
+                                if (_forceMobileUiScale)
+                                    return false;
                                 if (_bypassUseNativeHook || Main.ingameOptionsWindow || Main.inFancyUI)
                                     return gp;
                                 if (_suppressingNow && !IsLauncherHudEditorOpen())
@@ -808,15 +816,15 @@ namespace UniversalKbmBridge.Core
                         {
                             MonoModHooks.Add(gameplayScaleGet, new Func<Func<float>, float>(orig =>
                             {
-                                bool prev = _bypassUseNativeHook;
-                                _bypassUseNativeHook = true;
+                                bool prev = _forceMobileUiScale;
+                                _forceMobileUiScale = true;
                                 try
                                 {
                                     return orig();
                                 }
                                 finally
                                 {
-                                    _bypassUseNativeHook = prev;
+                                    _forceMobileUiScale = prev;
                                 }
                             }));
                             _hookedTargets.Add("MobileUiScale.GameplayLayerScale");
@@ -904,7 +912,7 @@ namespace UniversalKbmBridge.Core
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.8.2: MobileLauncher.Gameplay targeted hook warning: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.8.3: MobileLauncher.Gameplay targeted hook warning: {ex.Message}");
             }
         }
 
@@ -912,15 +920,15 @@ namespace UniversalKbmBridge.Core
         {
             MonoModHooks.Add(setZoomUiMethod, new Action<Action<TOrig>, TOrig>((orig, inner) =>
             {
-                bool prev = _bypassUseNativeHook;
-                _bypassUseNativeHook = true;
+                bool prev = _forceMobileUiScale;
+                _forceMobileUiScale = true;
                 try
                 {
                     orig(inner);
                 }
                 finally
                 {
-                    _bypassUseNativeHook = prev;
+                    _forceMobileUiScale = prev;
                 }
             }));
             return true;
@@ -1030,7 +1038,7 @@ namespace UniversalKbmBridge.Core
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.8.2: TouchPanel.GetState hook skipped: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.8.3: TouchPanel.GetState hook skipped: {ex.Message}");
                 return false;
             }
         }
@@ -1435,6 +1443,11 @@ namespace UniversalKbmBridge.Core
                 _currentInputModeProp = null;
                 _currentInputModeField = null;
             }
+        }
+
+        public static void ForceKeyboardModeNow()
+        {
+            TryForceKeyboardInputMode();
         }
 
         private static void TryForceKeyboardInputMode()
