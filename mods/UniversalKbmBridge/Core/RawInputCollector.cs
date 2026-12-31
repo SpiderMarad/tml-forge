@@ -31,6 +31,7 @@ namespace UniversalKbmBridge.Core
         private static bool _prevTrigJump;
         private static bool _prevTrigUse;
         private static int _prevTouchCount;
+        private static bool _prevGpConnected;
         private static string _prevGpButtons = "none";
 
         // Read-only probe from ModPlayer.SetControls
@@ -83,6 +84,7 @@ namespace UniversalKbmBridge.Core
         public static void Reset()
         {
             _hasPrev = false;
+            _prevGpConnected = false;
             _prevGpButtons = "none";
             _ctrlUp = _ctrlDown = _ctrlLeft = _ctrlRight = _ctrlJump = _ctrlUseItem = _ctrlUseTile = _ctrlHook = _ctrlMount = false;
             _eventLog.Clear();
@@ -222,6 +224,10 @@ namespace UniversalKbmBridge.Core
                 if (snap.TouchCount != _prevTouchCount && snap.TouchCount > 0)
                     PushEvent(now, $"Touch({snap.TouchCount}): {snap.TouchSummary}", new Color(244, 114, 182));
 
+                if (snap.GamePadConnected != _prevGpConnected)
+                    PushEvent(now, snap.GamePadConnected ? $"Controller CONNECTED (Slot {snap.ActiveGamePadSlot + 1})" : "Controller DISCONNECTED",
+                        snap.GamePadConnected ? new Color(56, 232, 255) : new Color(148, 163, 184));
+
                 if (snap.GamePadButtonsSummary != _prevGpButtons && snap.GamePadButtonsSummary != "none")
                     PushEvent(now, $"GP[{snap.ActiveGamePadSlot}]: {snap.GamePadButtonsSummary}", new Color(253, 224, 71));
             }
@@ -235,6 +241,7 @@ namespace UniversalKbmBridge.Core
             _prevTrigJump = cur.Jump;
             _prevTrigUse = cur.MouseLeft;
             _prevTouchCount = snap.TouchCount;
+            _prevGpConnected = snap.GamePadConnected;
             _prevGpButtons = snap.GamePadButtonsSummary;
 
             Current = snap;
@@ -346,7 +353,7 @@ namespace UniversalKbmBridge.Core
                         _mlContactPosProp = posProp;
                         _mlContactStateProp = stateProp;
                         _mlTouchAvailable = true;
-                        logger?.Info("UniversalKbmBridge v0.8.0: Bound tML Pocket Launcher 0.2.2+ MobileTouchInput.GetState().");
+                        logger?.Info("UniversalKbmBridge v0.8.1: Bound tML Pocket Launcher 0.2.2+ MobileTouchInput.GetState().");
                         return;
                     }
                 }
