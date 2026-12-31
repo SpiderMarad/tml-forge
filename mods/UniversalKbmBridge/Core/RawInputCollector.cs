@@ -9,6 +9,8 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
 using Terraria;
 using Terraria.GameInput;
+using Terraria.ModLoader;
+using UniversalKbmBridge.Config;
 
 namespace UniversalKbmBridge.Core
 {
@@ -32,8 +34,13 @@ namespace UniversalKbmBridge.Core
         private static bool _prevTrigUse;
         private static int _prevTouchCount;
         private static bool _prevGpConnected;
-        private static long _lastGpConnectedTicks;
-        private static int _lastGpConnectedSlot = -1;
+        private static bool _rawGpWasConnected;
+        private static int _gpLastPacketNumber;
+        private static long _gpLastActivityTicks;
+        private static Vector2 _gpLastLeftStick;
+        private static Vector2 _gpLastRightStick;
+        private static bool _gpDismissedByTouch;
+        private static int _gpDismissedPacketNumber;
         private static string _prevGpButtons = "none";
 
         // Read-only probe from ModPlayer.SetControls
@@ -87,8 +94,13 @@ namespace UniversalKbmBridge.Core
         {
             _hasPrev = false;
             _prevGpConnected = false;
-            _lastGpConnectedTicks = 0;
-            _lastGpConnectedSlot = -1;
+            _rawGpWasConnected = false;
+            _gpLastPacketNumber = 0;
+            _gpLastActivityTicks = 0;
+            _gpLastLeftStick = Vector2.Zero;
+            _gpLastRightStick = Vector2.Zero;
+            _gpDismissedByTouch = false;
+            _gpDismissedPacketNumber = 0;
             _prevGpButtons = "none";
             _ctrlUp = _ctrlDown = _ctrlLeft = _ctrlRight = _ctrlJump = _ctrlUseItem = _ctrlUseTile = _ctrlHook = _ctrlMount = false;
             _eventLog.Clear();
@@ -197,6 +209,11 @@ namespace UniversalKbmBridge.Core
             // 4. Native multi-touch via reflection TouchPanel
             CaptureTouchPanel(snap, backW, backH);
 
+            // 4b. Android/SDL3 ghost-controller guard: if a controller stops sending packets (e.g. unplugged
+            //     while Android keeps the slot flagged connected) and the user touches gameplay controls,
+            //     reclaim touch & KBM immediately and zero any frozen stick delta.
+            ApplyStaleGamepadTouchReclaim(snap);
+
             // 5. Terraria Triggers & ModPlayer controls (telemetry only, never fed back into router)
             TriggersSet cur = PlayerInput.Triggers.Current;
             snap.TriggersSummary = BuildTriggersSummary(cur);
@@ -262,14 +279,64 @@ namespace UniversalKbmBridge.Core
                     if (!gp.IsConnected)
                         continue;
 
+                    int pkt = gp.PacketNumber;
+                    Vector2 lStick = gp.ThumbSticks.Left;
+                    Vector2 rStick = gp.ThumbSticks.Right;
+                    float lt = gp.Triggers.Left;
+                    float rt = gp.Triggers.Right;
+
+                    bool anyBtn = gp.Buttons.A == ButtonState.Pressed
+                        || gp.Buttons.B == ButtonState.Pressed
+                        || gp.Buttons.X == ButtonState.Pressed
+                        || gp.Buttons.Y == ButtonState.Pressed
+                        || gp.Buttons.LeftShoulder == ButtonState.Pressed
+                        || gp.Buttons.RightShoulder == ButtonState.Pressed
+                        || gp.Buttons.LeftStick == ButtonState.Pressed
+                        || gp.Buttons.RightStick == ButtonState.Pressed
+                        || gp.Buttons.Start == ButtonState.Pressed
+                        || gp.Buttons.Back == ButtonState.Pressed
+                        || gp.DPad.Up == ButtonState.Pressed
+                        || gp.DPad.Down == ButtonState.Pressed
+                        || gp.DPad.Left == ButtonState.Pressed
+                        || gp.DPad.Right == ButtonState.Pressed;
+
+                    bool stickMoved = Vector2.DistanceSquared(lStick, _gpLastLeftStick) > 0.0012f
+                        || Vector2.DistanceSquared(rStick, _gpLastRightStick) > 0.0012f;
+                    bool packetChanged = !_rawGpWasConnected || pkt != _gpLastPacketNumber;
+
+                    if (_gpDismissedByTouch)
+                    {
+                        bool wokeUp = (pkt != _gpDismissedPacketNumber && pkt != 0)
+                            || anyBtn
+                            || lt > 0.20f
+                            || rt > 0.20f
+                            || stickMoved;
+                        if (!wokeUp)
+                        {
+                            _rawGpWasConnected = true;
+                            _gpLastLeftStick = lStick;
+                            _gpLastRightStick = rStick;
+                            return;
+                        }
+                        _gpDismissedByTouch = false;
+                    }
+
+                    if (packetChanged || anyBtn || lt > 0.15f || rt > 0.15f || stickMoved)
+                    {
+                        _gpLastPacketNumber = pkt;
+                        _gpLastActivityTicks = snap.TimestampTicks;
+                    }
+
+                    _rawGpWasConnected = true;
+                    _gpLastLeftStick = lStick;
+                    _gpLastRightStick = rStick;
+
                     snap.GamePadConnected = true;
                     snap.ActiveGamePadSlot = i;
-                    _lastGpConnectedTicks = snap.TimestampTicks;
-                    _lastGpConnectedSlot = i;
-                    snap.LeftStick = gp.ThumbSticks.Left;
-                    snap.RightStick = gp.ThumbSticks.Right;
-                    snap.LeftTrigger = gp.Triggers.Left;
-                    snap.RightTrigger = gp.Triggers.Right;
+                    snap.LeftStick = lStick;
+                    snap.RightStick = rStick;
+                    snap.LeftTrigger = lt;
+                    snap.RightTrigger = rt;
 
                     snap.GpA = gp.Buttons.A == ButtonState.Pressed;
                     snap.GpB = gp.Buttons.B == ButtonState.Pressed;
@@ -314,13 +381,60 @@ namespace UniversalKbmBridge.Core
                 }
             }
 
-            // 350ms wireless/Bluetooth disconnect debounce prevents single-frame drops from flickering UI
-            if (!snap.GamePadConnected && _lastGpConnectedTicks > 0
-                && ((snap.TimestampTicks - _lastGpConnectedTicks) * 1000.0 / Stopwatch.Frequency) < 350.0)
+            // Controller cleanly disconnected: clear immediately so KBM & touch controls return on the very next frame
+            _rawGpWasConnected = false;
+            _gpDismissedByTouch = false;
+            _gpLastLeftStick = Vector2.Zero;
+            _gpLastRightStick = Vector2.Zero;
+        }
+
+        private static void ApplyStaleGamepadTouchReclaim(RawInputSnapshot snap)
+        {
+            if (snap == null || !snap.GamePadConnected || snap.TouchCount <= 0)
+                return;
+
+            double idleMs = _gpLastActivityTicks > 0
+                ? (snap.TimestampTicks - _gpLastActivityTicks) * 1000.0 / Stopwatch.Frequency
+                : 9999.0;
+
+            if (idleMs < 350.0)
+                return;
+
+            var cfg = ModContent.GetInstance<BridgeConfig>();
+            float dockX = cfg != null ? cfg.QuickDockX : 0.50f;
+            float dockY = cfg != null ? cfg.QuickDockY : 0.025f;
+
+            // Allow tapping the faint neon controller icon / Quick Dock without dismissing controller mode
+            bool touchedOutsideDock = false;
+            for (int i = 0; i < snap.Touches.Count; i++)
             {
-                snap.GamePadConnected = true;
-                snap.ActiveGamePadSlot = _lastGpConnectedSlot;
+                TouchFinger tf = snap.Touches[i];
+                if (tf.IsReleased)
+                    continue;
+                bool nearDock = MathF.Abs(tf.NormX - dockX) <= 0.14f && MathF.Abs(tf.NormY - (dockY + 0.03f)) <= 0.10f;
+                if (!nearDock)
+                {
+                    touchedOutsideDock = true;
+                    break;
+                }
             }
+
+            if (!touchedOutsideDock)
+                return;
+
+            _gpDismissedByTouch = true;
+            _gpDismissedPacketNumber = _gpLastPacketNumber;
+
+            snap.GamePadConnected = false;
+            snap.ActiveGamePadSlot = -1;
+            snap.LeftStick = Vector2.Zero;
+            snap.RightStick = Vector2.Zero;
+            snap.LeftTrigger = 0f;
+            snap.RightTrigger = 0f;
+            snap.GpA = snap.GpB = snap.GpX = snap.GpY = false;
+            snap.GpLB = snap.GpRB = false;
+            snap.GpDUp = snap.GpDDown = snap.GpDLeft = snap.GpDRight = false;
+            snap.GamePadButtonsSummary = "none";
         }
 
         private static void ProbeMobileLauncherTouch(ILog logger)
@@ -367,7 +481,7 @@ namespace UniversalKbmBridge.Core
                         _mlContactPosProp = posProp;
                         _mlContactStateProp = stateProp;
                         _mlTouchAvailable = true;
-                        logger?.Info("UniversalKbmBridge v0.8.2: Bound tML Pocket Launcher 0.2.2+ MobileTouchInput.GetState().");
+                        logger?.Info("UniversalKbmBridge v0.8.3: Bound tML Pocket Launcher 0.2.2+ MobileTouchInput.GetState().");
                         return;
                     }
                 }
