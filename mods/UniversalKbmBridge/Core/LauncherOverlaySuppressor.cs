@@ -33,6 +33,11 @@ namespace UniversalKbmBridge.Core
         private static bool _suppressingNow;
         private static bool _lockPcHudNow;
         private static bool _forceKbmNow;
+        private static bool _allowLauncherHotbarNow;
+
+        // Cached reflection handles for Pocket Launcher MobileJoystickLayout.CreateHotbarLayout / GetSlot
+        private static MethodInfo _mjlCreateHotbarMethod;
+        private static MethodInfo _mhlGetSlotMethod;
         private static bool _touchPanelHooked;
         private static bool _directLauncherKbmHooked;
         private static int _hookedDrawMethods;
@@ -259,6 +264,9 @@ namespace UniversalKbmBridge.Core
             _mjcUseMobileMapProp = null;
             _mjcHideControlsProp = null;
             _mjcSavedOriginals = false;
+            _mjlCreateHotbarMethod = null;
+            _mhlGetSlotMethod = null;
+            _allowLauncherHotbarNow = false;
 
             CachePlayerInputModeSetter();
 
@@ -288,11 +296,11 @@ namespace UniversalKbmBridge.Core
                     }
                 }
 
-                logger?.Info($"UniversalKbmBridge v0.7.3: LauncherOverlaySuppressor DirectML={_directLauncherKbmHooked}, TouchPanelHook={_touchPanelHooked}, scanned {_launcherAssemblies.Count} launcher asm(s), hooked {_hookedTargets.Count} target(s).");
+                logger?.Info($"UniversalKbmBridge v0.8.0: LauncherOverlaySuppressor DirectML={_directLauncherKbmHooked}, TouchPanelHook={_touchPanelHooked}, scanned {_launcherAssemblies.Count} launcher asm(s), hooked {_hookedTargets.Count} target(s).");
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.7.3: LauncherOverlaySuppressor load warning: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.8.0: LauncherOverlaySuppressor load warning: {ex.Message}");
             }
         }
 
@@ -333,6 +341,7 @@ namespace UniversalKbmBridge.Core
 
             _lockPcHudNow = wantLockPcHud;
             _forceKbmNow = wantForceKbm;
+            _allowLauncherHotbarNow = cfg != null && cfg.UseLauncherHotbarLayout && inWorldNotMenu;
 
             if (wantSuppress != _suppressingNow)
             {
@@ -399,7 +408,7 @@ namespace UniversalKbmBridge.Core
 
         public static void PrintProbeReport(bool verbose = false)
         {
-            Main.NewText($"[KBM Probe v0.7.3] Suppress={StatusSummary} | NativeKB={(CanShowNativeKeyboard ? "OK" : "n/a")}", new Color(56, 189, 248));
+            Main.NewText($"[KBM Probe v0.8.0] Suppress={StatusSummary} | NativeKB={(CanShowNativeKeyboard ? "OK" : "n/a")}", new Color(56, 189, 248));
             Main.NewText($"  Launcher Asms ({_launcherAssemblies.Count}): {(_launcherAssemblies.Count > 0 ? string.Join(", ", _launcherAssemblies) : "none matched")}", new Color(203, 213, 225));
             Main.NewText($"  Matched Layers ({_matchedLayers.Count}): {(_matchedLayers.Count > 0 ? string.Join(", ", _matchedLayers) : "none")}", new Color(110, 231, 183));
             Main.NewText($"  Hooked Targets ({_hookedTargets.Count}): {(_hookedTargets.Count > 0 ? string.Join(", ", _hookedTargets) : "none")}", new Color(250, 204, 21));
@@ -815,11 +824,53 @@ namespace UniversalKbmBridge.Core
                     }
                 }
 
-                // 4. Sync native cursor visibility on tML Pocket Launcher 0.2.2+ (MobileJoystickSystem.HideNativeCursor)
-                //    Hides Terraria's 2D cursor cleanly while 3D cursor lock is latched, and reveals it in Blue PC Inventory/menus.
+                // 4. Allow Pocket Launcher's themed Mobile Hotbar (Vertical 2-col or Horizontal 1-row) to follow
+                //    Settings -> Interface -> Hotbar orientation EVEN WHILE KBM -> HIDE is ON,
+                //    and sync MobileJoystickSystem.HideNativeCursor cleanly.
+                Type mjlType = asm.GetType("MobileJoystick.MobileJoystickLayout");
+                Type mjcTypeForHotbar = asm.GetType("MobileJoystick.MobileJoystickConfig");
+                if (mjlType != null && mjcTypeForHotbar != null)
+                {
+                    _mjlCreateHotbarMethod = mjlType.GetMethod("CreateHotbarLayout", anyStatic, null, new[] { mjcTypeForHotbar }, null);
+                    if (_mjlCreateHotbarMethod != null)
+                        _mhlGetSlotMethod = _mjlCreateHotbarMethod.ReturnType.GetMethod("GetSlot", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, null, new[] { typeof(int) }, null);
+                }
+
                 Type mjsType = asm.GetType("MobileJoystick.MobileJoystickSystem");
                 if (mjsType != null)
                 {
+                    // Hook ModifyInterfaceLayers so MobileJoystick: Mobile Hotbar is installed using the user's chosen
+                    // HotbarOrientation (Vertical or Horizontal), while MobileJoystick: Controls remains suppressed!
+                    MethodInfo modLayers = mjsType.GetMethod("ModifyInterfaceLayers", BindingFlags.Public | BindingFlags.Instance, null, new[] { typeof(List<GameInterfaceLayer>) }, null);
+                    if (modLayers != null)
+                    {
+                        try
+                        {
+                            MonoModHooks.Add(modLayers, new Action<Action<object, List<GameInterfaceLayer>>, object, List<GameInterfaceLayer>>((orig, self, layers) =>
+                            {
+                                if (_allowLauncherHotbarNow && _suppressingNow && !Main.gameMenu && !Main.playerInventory)
+                                {
+                                    bool prev = _bypassUseNativeHook;
+                                    _bypassUseNativeHook = true;
+                                    try
+                                    {
+                                        orig(self, layers);
+                                    }
+                                    finally
+                                    {
+                                        _bypassUseNativeHook = prev;
+                                    }
+                                    return;
+                                }
+                                orig(self, layers);
+                            }));
+                            _hookedTargets.Add("MobileJoystickSystem.ModifyInterfaceLayers");
+                        }
+                        catch (Exception ex)
+                        {
+                            logger?.Debug($"UniversalKbmBridge: MobileJoystickSystem.ModifyInterfaceLayers hook skipped: {ex.Message}");
+                        }
+                    }
                     PropertyInfo hideCursorProp = mjsType.GetProperty("HideNativeCursor", anyStatic);
                     MethodInfo hideCursorGet = hideCursorProp?.GetGetMethod(true);
                     if (hideCursorGet != null && hideCursorGet.ReturnType == typeof(bool))
@@ -849,7 +900,7 @@ namespace UniversalKbmBridge.Core
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.7.3: MobileLauncher.Gameplay targeted hook warning: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.8.0: MobileLauncher.Gameplay targeted hook warning: {ex.Message}");
             }
         }
 
@@ -975,7 +1026,7 @@ namespace UniversalKbmBridge.Core
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.7.3: TouchPanel.GetState hook skipped: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.8.0: TouchPanel.GetState hook skipped: {ex.Message}");
                 return false;
             }
         }
@@ -1042,8 +1093,51 @@ namespace UniversalKbmBridge.Core
                 || asmName.StartsWith("TerraVoxel", StringComparison.OrdinalIgnoreCase);
         }
 
+        public static bool TryHitTestLauncherHotbar(float nx, float ny, RawInputSnapshot snap, out int slot)
+        {
+            slot = -1;
+            if (!_allowLauncherHotbarNow || _mjlCreateHotbarMethod == null || _mhlGetSlotMethod == null || _mjcInstanceProp == null || snap == null)
+                return false;
+
+            try
+            {
+                object cfgObj = _mjcInstanceProp.GetValue(null);
+                if (cfgObj == null)
+                    return false;
+
+                object layout = _mjlCreateHotbarMethod.Invoke(null, new[] { cfgObj });
+                if (layout == null)
+                    return false;
+
+                int refW = Math.Max(1, snap.RealScreenW > 0 ? snap.RealScreenW : snap.BackBufferW);
+                int refH = Math.Max(1, snap.RealScreenH > 0 ? snap.RealScreenH : snap.BackBufferH);
+                int px = (int)(nx * refW);
+                int py = (int)(ny * refH);
+
+                for (int i = 0; i < 10; i++)
+                {
+                    Rectangle r = (Rectangle)_mhlGetSlotMethod.Invoke(layout, new object[] { i });
+                    r.Inflate(4, 4);
+                    if (r.Contains(px, py))
+                    {
+                        slot = i;
+                        return true;
+                    }
+                }
+            }
+            catch
+            {
+                return false;
+            }
+
+            return false;
+        }
+
         private static bool IsLauncherOverlayLayerName(string name)
         {
+            if (_allowLauncherHotbarNow && name.Contains("Mobile Hotbar", StringComparison.OrdinalIgnoreCase))
+                return false;
+
             return name.Contains("MobileJoystick", StringComparison.OrdinalIgnoreCase)
                 || name.Contains("Mobile Touch", StringComparison.OrdinalIgnoreCase)
                 || name.Contains("Mobile Hotbar", StringComparison.OrdinalIgnoreCase)
