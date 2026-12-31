@@ -1,6 +1,9 @@
 using System;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
+using System.Collections.Generic;
+using Terraria.GameInput;
+using Terraria.Localization;
 using Terraria.ModLoader;
 using UniversalKbmBridge.Config;
 
@@ -25,7 +28,9 @@ namespace UniversalKbmBridge.Core
         SmartCursor,
         ShowKeyboard,
         OpenSettings,
-        RadialWheel
+        RadialWheel,
+        Dash,
+        ModKeybind
     }
 
     public static class ProfileManager
@@ -53,8 +58,72 @@ namespace UniversalKbmBridge.Core
             "Tab", "LeftShift", "LeftControl", "LeftAlt", "Space", "Enter", "Esc", "F1", "F2", "F3",
             "1", "2", "3", "4", "5", "6", "7", "8", "9", "0",
             "F4", "F5", "F6", "LMB", "RMB", "MMB", "WheelUp", "WheelDown", "Jump", "Inventory",
-            "Hook", "Mount", "Heal", "Mana", "Buff", "Smart", "Settings", "Keyboard", "Radial", "L"
+            "Hook", "Mount", "Heal", "Mana", "Buff", "Smart", "Dash", "Settings", "Keyboard", "Radial"
         };
+
+        private static readonly List<string> _cachedModKeybinds = new List<string>(32);
+        private static int _cachedKeyStatusCount = -1;
+
+        public static IReadOnlyList<string> GetRegisteredModKeybinds()
+        {
+            try
+            {
+                var status = PlayerInput.Triggers?.Current?.KeyStatus;
+                if (status == null)
+                    return _cachedModKeybinds;
+
+                if (status.Count == _cachedKeyStatusCount && _cachedModKeybinds.Count > 0)
+                    return _cachedModKeybinds;
+
+                _cachedKeyStatusCount = status.Count;
+                _cachedModKeybinds.Clear();
+
+                foreach (string k in status.Keys)
+                {
+                    if (string.IsNullOrEmpty(k) || !k.Contains('/'))
+                        continue;
+                    if (k.StartsWith("UniversalKbmBridge/", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    _cachedModKeybinds.Add(k);
+                }
+
+                _cachedModKeybinds.Sort(StringComparer.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                // Keep UI safe if triggers are initializing
+            }
+
+            return _cachedModKeybinds;
+        }
+
+        public static string GetModKeybindDisplayName(string fullName)
+        {
+            if (string.IsNullOrWhiteSpace(fullName))
+                return "Mod";
+
+            int slash = fullName.IndexOf('/');
+            if (slash <= 0 || slash >= fullName.Length - 1)
+                return fullName;
+
+            string mod = fullName.Substring(0, slash);
+            string key = fullName.Substring(slash + 1);
+            string locKey = $"Mods.{mod}.Keybinds.{key}.DisplayName";
+            try
+            {
+                if (Language.Exists(locKey))
+                {
+                    string val = Language.GetTextValue(locKey);
+                    if (!string.IsNullOrWhiteSpace(val))
+                        return val.Trim();
+                }
+            }
+            catch
+            {
+                // Fallback to raw key name
+            }
+            return key.Replace('_', ' ');
+        }
 
         public static Color GetAccentColor(int colorIndex)
         {
@@ -145,7 +214,20 @@ namespace UniversalKbmBridge.Core
             if (string.IsNullOrWhiteSpace(binding))
                 return "BTN";
 
-            string u = binding.Trim().ToUpperInvariant();
+            string trimmed = binding.Trim();
+            if (trimmed.Contains('/'))
+            {
+                string disp = GetModKeybindDisplayName(trimmed);
+                if (disp.Contains("Rage", StringComparison.OrdinalIgnoreCase)) return "RAGE";
+                if (disp.Contains("Adrenaline", StringComparison.OrdinalIgnoreCase)) return "ADREN";
+                if (disp.Contains("Normality", StringComparison.OrdinalIgnoreCase)) return "RELOC";
+                if (disp.Contains("Harmony", StringComparison.OrdinalIgnoreCase)) return "ROH";
+                if (disp.Contains("Dash", StringComparison.OrdinalIgnoreCase)) return "DASH";
+                string compact = disp.Replace(" ", "");
+                return compact.Length > 6 ? compact.Substring(0, 6).ToUpperInvariant() : compact.ToUpperInvariant();
+            }
+
+            string u = trimmed.ToUpperInvariant();
             return u switch
             {
                 "LEFTSHIFT" or "SHIFT" or "LSHIFT" => "SHFT",
@@ -168,6 +250,7 @@ namespace UniversalKbmBridge.Core
                 "KEYBOARD" or "SHOWKEYBOARD" or "KB" => "KB",
                 "SETTINGS" or "PAUSE" or "MENU" => "SET",
                 "RADIAL" or "WHEEL" or "RADIALWHEEL" => "RAD",
+                "DASH" => "DASH",
                 _ => u.Length > 6 ? u.Substring(0, 6) : u
             };
         }
@@ -255,6 +338,15 @@ namespace UniversalKbmBridge.Core
                 case "RADIALWHEEL":
                     kind = SpecialBindingKind.RadialWheel;
                     return true;
+                case "DASH":
+                    kind = SpecialBindingKind.Dash;
+                    return true;
+            }
+
+            if (trimmed.Contains('/') && trimmed.IndexOf('/') > 0 && trimmed.IndexOf('/') < trimmed.Length - 1)
+            {
+                kind = SpecialBindingKind.ModKeybind;
+                return true;
             }
 
             if (TryParseKey(trimmed, out key))
