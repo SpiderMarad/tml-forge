@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using ReLogic.Graphics;
@@ -13,10 +14,102 @@ namespace UniversalKbmBridge.UI
 {
     public static class VirtualTouchOverlay
     {
+        private static bool _cursorHookInstalled;
+        private static bool _mapCloseDrawnForCursorPass;
+
+        public static void Load()
+        {
+            if (_cursorHookInstalled)
+                return;
+
+            try
+            {
+                MethodInfo drawCursor = typeof(Main).GetMethod(
+                    "DrawCursor",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static,
+                    null,
+                    new[] { typeof(Vector2), typeof(bool) },
+                    null);
+
+                if (drawCursor != null)
+                {
+                    MonoModHooks.Add(drawCursor, new Action<Action<Vector2, bool>, Vector2, bool>(Hook_DrawCursor));
+                    _cursorHookInstalled = true;
+                }
+            }
+            catch
+            {
+                // PostDrawFullscreenMap and ModifyInterfaceLayers still render the close button cleanly
+            }
+        }
+
         public static void Unload()
         {
+            _cursorHookInstalled = false;
+            _mapCloseDrawnForCursorPass = false;
             LauncherSkinLoader.Unload();
             OverlayTheme.Unload();
+        }
+
+        private static void Hook_DrawCursor(Action<Vector2, bool> orig, Vector2 bonus, bool smart)
+        {
+            try
+            {
+                if (_mapCloseDrawnForCursorPass)
+                {
+                    _mapCloseDrawnForCursorPass = false;
+                }
+                else if (RawInputCollector.IsFullscreenMapOpen())
+                {
+                    DrawFullscreenMapCloseButton(markDrawnForCursorPass: false);
+                }
+            }
+            catch
+            {
+                // Never interfere with cursor rendering
+            }
+
+            orig(bonus, smart);
+        }
+
+        public static void DrawFullscreenMapCloseButton(bool markDrawnForCursorPass)
+        {
+            if (!RawInputCollector.IsFullscreenMapOpen())
+            {
+                _mapCloseDrawnForCursorPass = false;
+                return;
+            }
+
+            var cfg = ModContent.GetInstance<BridgeConfig>();
+            if (cfg == null || !cfg.EnableBridge || !cfg.EnableTouchBridge)
+                return;
+
+            DynamicSpriteFont font = FontAssets.MouseText.Value;
+            Texture2D pixel = TextureAssets.MagicPixel.Value;
+            SpriteBatch sb = Main.spriteBatch;
+            if (font == null || pixel == null || sb == null)
+                return;
+
+            OverlayTheme.EnsureLoaded();
+            Rectangle rect = EditStudioLayout.GetMapCloseButtonRect().ToScreenRect(Main.screenWidth, Main.screenHeight);
+            if (rect.Width < 104) rect.Width = 104;
+            if (rect.Height < 42) rect.Height = 42;
+
+            bool active = VirtualKbmEmitter.State != null && VirtualKbmEmitter.State.BtnMapCloseActive;
+            LauncherSkinLoader.DrawStyledPill(
+                sb,
+                pixel,
+                font,
+                cfg.VisualStyle,
+                rect,
+                "X  CLOSE",
+                active,
+                new Color(248, 113, 113),
+                0.92f,
+                0.78f);
+
+            if (markDrawnForCursorPass)
+                _mapCloseDrawnForCursorPass = true;
         }
 
         public static bool Draw()
@@ -52,6 +145,12 @@ namespace UniversalKbmBridge.UI
 
             if (RawInputCollector.IsUiOpen())
             {
+                if (RawInputCollector.IsFullscreenMapOpen())
+                {
+                    DrawFullscreenMapCloseButton(markDrawnForCursorPass: true);
+                    return true;
+                }
+
                 if (!Main.ingameOptionsWindow && !Main.inFancyUI
                     && cfg.EnableTouchBridge && cfg.ShowVirtualButtons
                     && cfg.VirtualButtonOpacity > 0.01f
