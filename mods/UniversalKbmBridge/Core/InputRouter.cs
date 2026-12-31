@@ -21,6 +21,7 @@ namespace UniversalKbmBridge.Core
             public int Id;
             public FingerRole Role;
             public int CustomIndex = -1;
+            public bool LmbSwipeConsumed;
             public float StartX;
             public float StartY;
             public float StartNormX;
@@ -41,8 +42,14 @@ namespace UniversalKbmBridge.Core
         public static bool LayoutEditMode;
         public static bool QuickDockExpanded;
         public static bool SensPanelOpen;
+        public static bool CleanScreenshotMode;
         public static int SelectedEditTarget = -1;
         public static bool KeyPickerOpen;
+        public static bool KeyPickerModsTab;
+        public static int ModKeybindPage;
+        public static bool RadialEditorOpen;
+        public static int SelectedRadialSlice;
+        public static bool EditingRadialSlice;
         public static bool RenameModalOpen;
 
         // Live Hold-and-Swipe Radial Wheel state
@@ -53,6 +60,14 @@ namespace UniversalKbmBridge.Core
         private static int _radialFingerId = -1;
         private static string _radialPulseBinding = "";
         private static int _radialPulseFrames;
+
+        // Smart Directional DASH pulse (3 frames ON -> 3 OFF -> 4 ON) & LMB Auto-Mine Lock
+        private static int _dashFramesRemaining;
+        private static int _dashDirection = 1; // -1 = Left (A), +1 = Right (D)
+        private static int _lastMoveDir = 1;
+        public static bool AutoMineLatched;
+        private static long _lastLmbTapTicks;
+
         public static string RenameDraft = "";
         public static string RenameNotice = "";
 
@@ -184,14 +199,24 @@ namespace UniversalKbmBridge.Core
 
         private static void CommitRenameDraft(BridgeConfig cfg)
         {
-            int cIdx = SelectedCustomIndex;
-            if (cfg != null && cIdx >= 0 && cfg.CustomButtons != null && cIdx < cfg.CustomButtons.Count)
+            if (cfg != null && EditingRadialSlice && cfg.RadialSlices != null && SelectedRadialSlice >= 0 && SelectedRadialSlice < cfg.RadialSlices.Count)
             {
-                CustomTouchButton btn = cfg.CustomButtons[cIdx];
-                btn.Label = SanitizeLabel(RenameDraft);
-                btn.Icon = "";
+                RadialSlice s = cfg.RadialSlices[SelectedRadialSlice];
+                s.Label = SanitizeLabel(RenameDraft);
                 TrySaveConfig(cfg);
-                Main.NewText($"Renamed button #{cIdx + 1} to '{btn.Label}'", new Color(110, 231, 183));
+                Main.NewText($"Renamed Radial Slice #{SelectedRadialSlice + 1} to '{s.Label}'", new Color(110, 231, 183));
+            }
+            else
+            {
+                int cIdx = SelectedCustomIndex;
+                if (cfg != null && cIdx >= 0 && cfg.CustomButtons != null && cIdx < cfg.CustomButtons.Count)
+                {
+                    CustomTouchButton btn = cfg.CustomButtons[cIdx];
+                    btn.Label = SanitizeLabel(RenameDraft);
+                    btn.Icon = "";
+                    TrySaveConfig(cfg);
+                    Main.NewText($"Renamed button #{cIdx + 1} to '{btn.Label}'", new Color(110, 231, 183));
+                }
             }
             CloseRenameModal();
         }
@@ -202,13 +227,22 @@ namespace UniversalKbmBridge.Core
             LayoutEditMode = false;
             QuickDockExpanded = false;
             SensPanelOpen = false;
+            CleanScreenshotMode = false;
             RadialOpen = false;
             RadialHoveredIndex = -1;
             _radialFingerId = -1;
             _radialPulseBinding = "";
             _radialPulseFrames = 0;
+            _dashFramesRemaining = 0;
+            AutoMineLatched = false;
+            _lastLmbTapTicks = 0;
             SelectedEditTarget = -1;
             KeyPickerOpen = false;
+            KeyPickerModsTab = false;
+            ModKeybindPage = 0;
+            RadialEditorOpen = false;
+            SelectedRadialSlice = 0;
+            EditingRadialSlice = false;
             RenameDraft = "";
             RenameNotice = "";
             CrouchToggleLatched = false;
@@ -246,11 +280,17 @@ namespace UniversalKbmBridge.Core
         {
             CloseRenameModal();
             SensPanelOpen = false;
+            CleanScreenshotMode = false;
             RadialOpen = false;
             RadialHoveredIndex = -1;
             _radialFingerId = -1;
+            AutoMineLatched = false;
             LayoutEditMode = enabled;
             KeyPickerOpen = false;
+            KeyPickerModsTab = false;
+            ModKeybindPage = 0;
+            RadialEditorOpen = false;
+            EditingRadialSlice = false;
             ActiveSnapGuideX = -1f;
             ActiveSnapGuideY = -1f;
             _draggingTarget = -1;
@@ -408,6 +448,33 @@ namespace UniversalKbmBridge.Core
             return s.Length > 8 ? s.Substring(0, 8) : s;
         }
 
+        public static float GetCurrentIdleFadeFactor(BridgeConfig cfg)
+        {
+            if (cfg == null || !cfg.EnableIdleAutoFade || LayoutEditMode || SensPanelOpen || RadialOpen || AutoMineLatched)
+                return 1.0f;
+
+            if (_fingers.Count > 0 || _lastTouchActivityTicks <= 0)
+                return 1.0f;
+
+            double idleSec = (Stopwatch.GetTimestamp() - _lastTouchActivityTicks) / (double)Stopwatch.Frequency;
+            double delay = Math.Max(1.0, cfg.IdleFadeSeconds);
+            if (idleSec <= delay)
+                return 1.0f;
+
+            float t = (float)Math.Clamp((idleSec - delay) / 0.85, 0.0, 1.0);
+            float targetRatio = Math.Clamp(cfg.IdleFadeOpacity / Math.Max(0.15f, cfg.VirtualButtonOpacity), 0.12f, 1.0f);
+            return 1.0f + (targetRatio - 1.0f) * t;
+        }
+
+        public static bool IsSelectedButtonRadial(BridgeConfig cfg)
+        {
+            int cIdx = SelectedCustomIndex;
+            if (cfg?.CustomButtons == null || cIdx < 0 || cIdx >= cfg.CustomButtons.Count)
+                return false;
+            CustomTouchButton b = cfg.CustomButtons[cIdx];
+            return b != null && ProfileManager.TryParseBinding(b.Binding, out SpecialBindingKind k, out _) && k == SpecialBindingKind.RadialWheel;
+        }
+
         public static VirtualKbmState Route(RawInputSnapshot snap)
         {
             var cfg = ModContent.GetInstance<BridgeConfig>();
@@ -445,7 +512,7 @@ namespace UniversalKbmBridge.Core
                 HandleLayoutEditDrag(snap, cfg, now);
                 output.Mode = snap.LockLatched ? BridgeMode.RelativeLock : BridgeMode.Passthrough;
                 output.EditModeFreeze = true;
-                output.ActiveRolesSummary = KeyPickerOpen ? "EDIT-KEYPICKER" : (RenameModalOpen ? "EDIT-RENAME" : "EDIT-STUDIO");
+                output.ActiveRolesSummary = KeyPickerOpen ? "EDIT-KEYPICKER" : (RadialEditorOpen ? "EDIT-RADIAL" : (RenameModalOpen ? "EDIT-RENAME" : "EDIT-STUDIO"));
                 return output;
             }
 
@@ -486,6 +553,28 @@ namespace UniversalKbmBridge.Core
                     _radialPulseBinding = "";
             }
 
+            // Emit crisp 2-tap directional DASH pulse (frames 10..8 ON -> 7..5 OFF -> 4..1 ON)
+            if (_dashFramesRemaining > 0 && output.Mode != BridgeMode.MenuUi)
+            {
+                bool pulseOn = _dashFramesRemaining >= 8 || _dashFramesRemaining <= 4;
+                if (pulseOn)
+                {
+                    if (_dashDirection < 0) output.KeyA = true;
+                    else output.KeyD = true;
+                }
+                _dashFramesRemaining--;
+            }
+
+            // Manage native Android Gyroscope 3D aiming cleanly
+            bool wantGyro = cfg.EnableGyroLook && output.Mode == BridgeMode.RelativeLock && !LayoutEditMode;
+            AndroidGyroProvider.EnsureRunning(cfg.EnableGyroLook && cfg.EnableBridge);
+            if (wantGyro)
+            {
+                AndroidGyroProvider.ConsumeLookDelta(cfg, out float gdx, out float gdy);
+                output.LookDeltaX += gdx;
+                output.LookDeltaY += gdy;
+            }
+
             // Clear gameplay touch tracking when menus open, while keeping INV / Settings / KB utility buttons tappable
             if (output.Mode == BridgeMode.MenuUi)
             {
@@ -494,6 +583,8 @@ namespace UniversalKbmBridge.Core
                 RadialOpen = false;
                 RadialHoveredIndex = -1;
                 _radialFingerId = -1;
+                AutoMineLatched = false;
+                _dashFramesRemaining = 0;
                 if (!Main.gameMenu && !Main.ingameOptionsWindow && !Main.inFancyUI
                     && cfg.EnableTouchBridge && snap.TouchApiAvailable)
                 {
@@ -519,9 +610,21 @@ namespace UniversalKbmBridge.Core
                 _prevGpX = false;
             }
 
-            // Apply active toggle-latched buttons when not in menus
+            // Track last horizontal movement direction for smart directional DASH
+            if (output.KeyA && !output.KeyD) _lastMoveDir = -1;
+            else if (output.KeyD && !output.KeyA) _lastMoveDir = 1;
+            else if (Main.LocalPlayer != null && Main.LocalPlayer.direction != 0) _lastMoveDir = Main.LocalPlayer.direction;
+
+            // Apply active toggle-latched buttons & LMB Auto-Mine lock when not in menus
             if (output.Mode != BridgeMode.MenuUi)
             {
+                if (AutoMineLatched && cfg.EnableLmbAutoMineLock)
+                {
+                    output.MouseLeft = true;
+                    output.BtnLeftActive = true;
+                    output.AutoMineLatched = true;
+                }
+
                 if (cfg.ToggleCrouch && CrouchToggleLatched)
                 {
                     output.KeyCrouch = true;
@@ -567,7 +670,42 @@ namespace UniversalKbmBridge.Core
                 case SpecialBindingKind.OpenSettings:
                     TriggerSettingsMenu(now);
                     break;
+                case SpecialBindingKind.Dash:
+                    TriggerDirectionalDash();
+                    break;
+                case SpecialBindingKind.MouseLeft:
+                    HandleLmbPressEdge(now);
+                    break;
             }
+        }
+
+        private static void TriggerDirectionalDash()
+        {
+            _dashDirection = _lastMoveDir < 0 ? -1 : 1;
+            _dashFramesRemaining = 10;
+        }
+
+        private static void HandleLmbPressEdge(long now)
+        {
+            var cfg = ModContent.GetInstance<BridgeConfig>();
+            if (cfg == null || !cfg.EnableLmbAutoMineLock)
+                return;
+
+            if (AutoMineLatched)
+            {
+                AutoMineLatched = false;
+                _lastLmbTapTicks = 0;
+                return;
+            }
+
+            if (_lastLmbTapTicks > 0 && ((now - _lastLmbTapTicks) * 1000.0 / Stopwatch.Frequency) <= 320.0)
+            {
+                AutoMineLatched = true;
+                _lastLmbTapTicks = 0;
+                return;
+            }
+
+            _lastLmbTapTicks = now;
         }
 
         private static void ApplyCustomBindingContinuous(string binding, VirtualKbmState output)
@@ -609,6 +747,9 @@ namespace UniversalKbmBridge.Core
                     break;
                 case SpecialBindingKind.SmartCursor:
                     output.TriggerSmartCursor = true;
+                    break;
+                case SpecialBindingKind.ModKeybind:
+                    output.AddModKeybind(binding);
                     break;
             }
         }
@@ -778,6 +919,27 @@ namespace UniversalKbmBridge.Core
                 {
                     UpdateRadialHover(tf.NormX, tf.NormY, aspect, cfg);
                 }
+                else if (tracked.Role == FingerRole.CustomButton && !tracked.LmbSwipeConsumed
+                    && tracked.CustomIndex >= 0 && tracked.CustomIndex < cfg.CustomButtons.Count)
+                {
+                    CustomTouchButton mb = cfg.CustomButtons[tracked.CustomIndex];
+                    if (mb != null && ProfileManager.TryParseBinding(mb.Binding, out SpecialBindingKind mk, out _) && mk == SpecialBindingKind.MouseLeft)
+                    {
+                        float totalDx = tf.X - tracked.StartX;
+                        float totalDy = tf.Y - tracked.StartY;
+                        if (cfg.EnableLmbSwipeHotbar && MathF.Abs(totalDx) > 46f && MathF.Abs(totalDy) < 34f)
+                        {
+                            StepHotbarSlot(totalDx > 0f ? +1 : -1, now);
+                            tracked.LmbSwipeConsumed = true;
+                            AutoMineLatched = false;
+                        }
+                        else if (cfg.EnableLmbAutoMineLock && totalDy < -56f && MathF.Abs(totalDx) < 40f)
+                        {
+                            AutoMineLatched = true;
+                            tracked.LmbSwipeConsumed = true;
+                        }
+                    }
+                }
                 else if (tracked.Role == FingerRole.CameraLook && output.Mode == BridgeMode.RelativeLock)
                 {
                     if (MathF.Abs(rawDx) <= cfg.IgnoreJumpThresholdPixels && MathF.Abs(rawDy) <= cfg.IgnoreJumpThresholdPixels)
@@ -897,7 +1059,7 @@ namespace UniversalKbmBridge.Core
                         break;
 
                     case FingerRole.CustomButton:
-                        if (f.CustomIndex >= 0 && f.CustomIndex < cfg.CustomButtons.Count)
+                        if (!f.LmbSwipeConsumed && f.CustomIndex >= 0 && f.CustomIndex < cfg.CustomButtons.Count)
                         {
                             CustomTouchButton b = cfg.CustomButtons[f.CustomIndex];
                             if (b != null && !b.IsToggle)
@@ -961,6 +1123,10 @@ namespace UniversalKbmBridge.Core
             slot = -1;
             if (snap == null || snap.BackBufferW <= 0 || snap.BackBufferH <= 0)
                 return false;
+
+            // Check Pocket Launcher's active Mobile Hotbar (Vertical 2-col or Horizontal 1-row) FIRST!
+            if (LauncherOverlaySuppressor.TryHitTestLauncherHotbar(nx, ny, snap, out slot))
+                return true;
 
             float uiScale = Math.Max(0.5f, Main.UIScale);
             float uiX = (nx * snap.BackBufferW) / uiScale;
@@ -1159,13 +1325,16 @@ namespace UniversalKbmBridge.Core
             if (!QuickDockExpanded)
                 return false;
 
-            // Expanded 5-pill sub-row: EDIT | SENS | HUD | LOCK | HIDE
+            // Expanded 6-pill sub-row: EDIT | SENS | HUD | LOCK | HIDE | CLN
             float rowY = cy > 0.78f ? (cy - 0.052f) : (cy + 0.072f);
             if (MathF.Abs(ny - rowY) > 0.030f)
                 return false;
 
-            float baseCx = Math.Clamp(cx, 0.16f, 0.84f);
-            if (MathF.Abs(nx - (baseCx - 0.124f)) <= 0.028f)
+            float baseCx = Math.Clamp(cx, 0.19f, 0.81f);
+            const float step = 0.060f;
+            float x0 = baseCx - step * 2.5f;
+
+            if (MathF.Abs(nx - (x0 + step * 0f)) <= 0.027f)
             {
                 SetEditMode(!LayoutEditMode, cfg);
                 _lastDockTapTicks = now;
@@ -1173,22 +1342,25 @@ namespace UniversalKbmBridge.Core
                 return true;
             }
 
-            if (MathF.Abs(nx - (baseCx - 0.062f)) <= 0.028f)
+            if (MathF.Abs(nx - (x0 + step * 1f)) <= 0.027f)
             {
                 if (!LayoutEditMode)
+                {
+                    CleanScreenshotMode = false;
                     SensPanelOpen = !SensPanelOpen;
+                }
                 _lastDockTapTicks = now;
                 return true;
             }
 
-            if (MathF.Abs(nx - baseCx) <= 0.028f)
+            if (MathF.Abs(nx - (x0 + step * 2f)) <= 0.027f)
             {
                 LiveInputHud.Visible = !LiveInputHud.Visible;
                 _lastDockTapTicks = now;
                 return true;
             }
 
-            if (MathF.Abs(nx - (baseCx + 0.062f)) <= 0.028f)
+            if (MathF.Abs(nx - (x0 + step * 3f)) <= 0.027f)
             {
                 VirtualKbmEmitter.ToggleManualLock();
                 _lastDockTapTicks = now;
@@ -1196,7 +1368,7 @@ namespace UniversalKbmBridge.Core
                 return true;
             }
 
-            if (MathF.Abs(nx - (baseCx + 0.124f)) <= 0.028f)
+            if (MathF.Abs(nx - (x0 + step * 4f)) <= 0.027f)
             {
                 bool nextHide = !(cfg.AutoHideLauncherOverlay || cfg.LockPcHudOnTouch);
                 cfg.AutoHideLauncherOverlay = nextHide;
@@ -1209,6 +1381,19 @@ namespace UniversalKbmBridge.Core
                     ? "PC HUD Lock & Launcher Auto-Hide: ON (Bridge Controls Active)"
                     : (cfg.AutoHideBridgeWhenLauncherVisible ? "Hybrid Mode: Launcher Controls Active (Bridge buttons hidden, 3D Look active)" : "Launcher Auto-Hide: OFF");
                 Main.NewText(modeMsg, new Color(110, 231, 183));
+                return true;
+            }
+
+            if (MathF.Abs(nx - (x0 + step * 5f)) <= 0.027f)
+            {
+                CleanScreenshotMode = !CleanScreenshotMode;
+                if (CleanScreenshotMode)
+                {
+                    SensPanelOpen = false;
+                    QuickDockExpanded = false;
+                    LiveInputHud.Visible = false;
+                }
+                _lastDockTapTicks = now;
                 return true;
             }
 
@@ -1274,21 +1459,43 @@ namespace UniversalKbmBridge.Core
                 return true;
             }
 
-            // Row 3: Look Accel + Invert Y
-            if (EditStudioLayout.GetSensAccelRect(panel).Contains(nx, ny))
+            // Row 3: Gyro Sensitivity
+            if (EditStudioLayout.GetSensRowMinusRect(panel, 3).Contains(nx, ny))
+            {
+                cfg.GyroSensitivity = MathF.Round(Math.Clamp(cfg.GyroSensitivity - 0.15f, 0.10f, 4.00f) * 100f) / 100f;
+                TrySaveConfig(cfg);
+                return true;
+            }
+            if (EditStudioLayout.GetSensRowPlusRect(panel, 3).Contains(nx, ny))
+            {
+                cfg.GyroSensitivity = MathF.Round(Math.Clamp(cfg.GyroSensitivity + 0.15f, 0.10f, 4.00f) * 100f) / 100f;
+                TrySaveConfig(cfg);
+                return true;
+            }
+
+            // Row 4: ACCEL | INV-Y | GYRO
+            if (EditStudioLayout.GetSensToggleRect(panel, 0).Contains(nx, ny))
             {
                 cfg.EnableLookAcceleration = !cfg.EnableLookAcceleration;
                 TrySaveConfig(cfg);
                 return true;
             }
-            if (EditStudioLayout.GetSensInvertYRect(panel).Contains(nx, ny))
+            if (EditStudioLayout.GetSensToggleRect(panel, 1).Contains(nx, ny))
             {
                 cfg.InvertY = !cfg.InvertY;
                 TrySaveConfig(cfg);
                 return true;
             }
+            if (EditStudioLayout.GetSensToggleRect(panel, 2).Contains(nx, ny))
+            {
+                cfg.EnableGyroLook = !cfg.EnableGyroLook;
+                AndroidGyroProvider.EnsureRunning(cfg.EnableGyroLook && cfg.EnableBridge);
+                TrySaveConfig(cfg);
+                Main.NewText($"Android Gyroscope 3D Aim: {(cfg.EnableGyroLook ? $"ON ({AndroidGyroProvider.StatusSummary})" : "OFF")}", new Color(56, 189, 248));
+                return true;
+            }
 
-            // Row 4: 1-tap Visual Style Switcher (Fargo -> Default SVG -> Glass)
+            // Row 5: 1-tap Visual Style Switcher (Fargo -> Calamity -> Default SVG -> Classic PE -> Glass)
             if (EditStudioLayout.GetSensStyleRect(panel).Contains(nx, ny))
             {
                 CycleVisualStyle(cfg);
@@ -1507,6 +1714,9 @@ namespace UniversalKbmBridge.Core
             out int customIndex)
         {
             customIndex = -1;
+            if (CleanScreenshotMode)
+                return mode == BridgeMode.RelativeLock ? FingerRole.CameraLook : FingerRole.Ignored;
+
             float baseR = cfg.ButtonRadiusScale;
 
             // 0. Direct touch-to-select on Terraria's top-left horizontal PC hotbar (works in both 3D lock & 2D)
@@ -1604,7 +1814,7 @@ namespace UniversalKbmBridge.Core
                     if (tf.IsPressed && HandleEditPress(tf.NormX, tf.NormY, aspect, cfg, now, tf.Id))
                         return;
                 }
-                else if (_draggingTarget >= 0 && tf.Id == _draggingFingerId && !KeyPickerOpen && !RenameModalOpen)
+                else if (_draggingTarget >= 0 && tf.Id == _draggingFingerId && !KeyPickerOpen && !RadialEditorOpen && !RenameModalOpen)
                 {
                     if (!_dragMovedSignificantly)
                     {
@@ -1630,7 +1840,7 @@ namespace UniversalKbmBridge.Core
                 {
                     HandleEditPress(nx, ny, aspect, cfg, now, -99);
                 }
-                else if (_draggingTarget >= 0 && !KeyPickerOpen && !RenameModalOpen)
+                else if (_draggingTarget >= 0 && !KeyPickerOpen && !RadialEditorOpen && !RenameModalOpen)
                 {
                     if (!_dragMovedSignificantly)
                     {
@@ -1659,10 +1869,17 @@ namespace UniversalKbmBridge.Core
                 return true;
             }
 
-            // 2. Key Picker modal
+            // 2. Key & Mod Keybind Picker modal
             if (KeyPickerOpen)
             {
                 TryHandleKeyPickerTap(nx, ny, cfg, now);
+                return true;
+            }
+
+            // 2b. Visual Radial Wheel SLICES Editor modal
+            if (RadialEditorOpen)
+            {
+                TryHandleRadialEditorTap(nx, ny, cfg, now);
                 return true;
             }
 
@@ -1713,12 +1930,8 @@ namespace UniversalKbmBridge.Core
             if (MathF.Abs(ny - rowY) > 0.030f)
                 return false;
 
-            float baseCx = Math.Clamp(cx, 0.16f, 0.84f);
-            if (MathF.Abs(nx - (baseCx - 0.124f)) <= 0.028f
-                || MathF.Abs(nx - (baseCx - 0.062f)) <= 0.028f
-                || MathF.Abs(nx - baseCx) <= 0.028f
-                || MathF.Abs(nx - (baseCx + 0.062f)) <= 0.028f
-                || MathF.Abs(nx - (baseCx + 0.124f)) <= 0.028f)
+            float baseCx = Math.Clamp(cx, 0.19f, 0.81f);
+            if (MathF.Abs(nx - baseCx) <= 0.185f)
             {
                 return TryHandleQuickDockTap(nx, ny, cfg, now);
             }
@@ -1783,8 +1996,10 @@ namespace UniversalKbmBridge.Core
                 case "KEY":
                     if (selCustom != null)
                     {
+                        EditingRadialSlice = false;
                         KeyPickerOpen = true;
-                                    CloseRenameModal();
+                        RadialEditorOpen = false;
+                        CloseRenameModal();
                     }
                     else if (SelectedEditTarget == 9)
                     {
@@ -1807,6 +2022,7 @@ namespace UniversalKbmBridge.Core
                 case "NAME":
                     if (selCustom != null)
                     {
+                        EditingRadialSlice = false;
                         OpenRenameModal(selCustom.Label ?? "");
                     }
                     else
@@ -1816,7 +2032,14 @@ namespace UniversalKbmBridge.Core
                     break;
 
                 case "MODE":
-                    if (selCustom != null)
+                    if (selCustom != null && IsSelectedButtonRadial(cfg))
+                    {
+                        RadialEditorOpen = !RadialEditorOpen;
+                        KeyPickerOpen = false;
+                        CloseRenameModal();
+                        SelectedRadialSlice = Math.Clamp(SelectedRadialSlice, 0, Math.Max(0, (cfg.RadialSlices?.Count ?? 1) - 1));
+                    }
+                    else if (selCustom != null)
                     {
                         selCustom.IsToggle = !selCustom.IsToggle;
                         _toggledCustomIndices.Remove(cIdx);
@@ -1922,7 +2145,7 @@ namespace UniversalKbmBridge.Core
                     {
                         _lastResetConfirmTicks = 0;
                         ResetButtonPositions(cfg);
-                        Main.NewText("Universal KB/M Bridge: Layout reset to v0.7.3 defaults.", new Color(110, 231, 183));
+                        Main.NewText("Universal KB/M Bridge: Layout reset to v0.8.0 defaults.", new Color(110, 231, 183));
                     }
                     else
                     {
@@ -1960,7 +2183,7 @@ namespace UniversalKbmBridge.Core
 
         private static void TryHandleKeyPickerTap(float nx, float ny, BridgeConfig cfg, long now)
         {
-            if (_lastEditUiTapTicks > 0 && ((now - _lastEditUiTapTicks) * 1000.0 / Stopwatch.Frequency) < 150.0)
+            if (_lastEditUiTapTicks > 0 && ((now - _lastEditUiTapTicks) * 1000.0 / Stopwatch.Frequency) < 140.0)
                 return;
 
             _lastEditUiTapTicks = now;
@@ -1968,6 +2191,79 @@ namespace UniversalKbmBridge.Core
             if (EditStudioLayout.GetKeyPickerCloseRect().Contains(nx, ny) || !EditStudioLayout.GetKeyPickerPanelRect().Contains(nx, ny))
             {
                 KeyPickerOpen = false;
+                return;
+            }
+
+            if (EditStudioLayout.GetKeyPickerKeysTabRect().Contains(nx, ny))
+            {
+                KeyPickerModsTab = false;
+                return;
+            }
+
+            if (EditStudioLayout.GetKeyPickerModsTabRect().Contains(nx, ny))
+            {
+                KeyPickerModsTab = true;
+                ModKeybindPage = 0;
+                return;
+            }
+
+            if (KeyPickerModsTab)
+            {
+                IReadOnlyList<string> mods = ProfileManager.GetRegisteredModKeybinds();
+                int totalPages = Math.Max(1, (mods.Count + EditStudioLayout.ModPickerPageSize - 1) / EditStudioLayout.ModPickerPageSize);
+
+                if (EditStudioLayout.GetKeyPickerPrevPageRect().Contains(nx, ny))
+                {
+                    ModKeybindPage = (ModKeybindPage - 1 + totalPages) % totalPages;
+                    return;
+                }
+                if (EditStudioLayout.GetKeyPickerNextPageRect().Contains(nx, ny))
+                {
+                    ModKeybindPage = (ModKeybindPage + 1) % totalPages;
+                    return;
+                }
+
+                int start = ModKeybindPage * EditStudioLayout.ModPickerPageSize;
+                for (int i = 0; i < EditStudioLayout.ModPickerPageSize; i++)
+                {
+                    int idx = start + i;
+                    if (idx >= mods.Count)
+                        break;
+                    if (!EditStudioLayout.GetModPickerCellRect(i).Contains(nx, ny))
+                        continue;
+
+                    ApplyChosenBinding(cfg, mods[idx]);
+                    return;
+                }
+                return;
+            }
+
+            int count = ProfileManager.KeyPickerChoices.Length;
+            for (int i = 0; i < count; i++)
+            {
+                if (!EditStudioLayout.GetKeyPickerCellRect(i).Contains(nx, ny))
+                    continue;
+
+                ApplyChosenBinding(cfg, ProfileManager.KeyPickerChoices[i]);
+                return;
+            }
+        }
+
+        private static void ApplyChosenBinding(BridgeConfig cfg, string chosen)
+        {
+            if (cfg == null || string.IsNullOrWhiteSpace(chosen))
+                return;
+
+            if (EditingRadialSlice && cfg.RadialSlices != null && SelectedRadialSlice >= 0 && SelectedRadialSlice < cfg.RadialSlices.Count)
+            {
+                RadialSlice s = cfg.RadialSlices[SelectedRadialSlice];
+                string oldDef = ProfileManager.ShortLabelForBinding(s.Binding);
+                s.Binding = chosen;
+                if (string.IsNullOrWhiteSpace(s.Label) || s.Label.Equals(oldDef, StringComparison.OrdinalIgnoreCase) || s.Label.Equals("ACT", StringComparison.OrdinalIgnoreCase))
+                    s.Label = ProfileManager.ShortLabelForBinding(chosen);
+                TrySaveConfig(cfg);
+                KeyPickerOpen = false;
+                Main.NewText($"Bound Radial Slice #{SelectedRadialSlice + 1} ('{s.Label}') -> {s.Binding}", new Color(110, 231, 183));
                 return;
             }
 
@@ -1979,27 +2275,93 @@ namespace UniversalKbmBridge.Core
             }
 
             CustomTouchButton btn = cfg.CustomButtons[cIdx];
-            int count = ProfileManager.KeyPickerChoices.Length;
-            for (int i = 0; i < count; i++)
+            string oldDefaultLabel = ProfileManager.ShortLabelForBinding(btn.Binding);
+            btn.Binding = chosen;
+            if (string.IsNullOrWhiteSpace(btn.Label)
+                || btn.Label.Equals(oldDefaultLabel, StringComparison.OrdinalIgnoreCase)
+                || btn.Label.Equals("BTN", StringComparison.OrdinalIgnoreCase))
             {
-                if (!EditStudioLayout.GetKeyPickerCellRect(i).Contains(nx, ny))
-                    continue;
+                btn.Label = ProfileManager.ShortLabelForBinding(chosen);
+            }
 
-                string oldDefaultLabel = ProfileManager.ShortLabelForBinding(btn.Binding);
-                string chosen = ProfileManager.KeyPickerChoices[i];
-                btn.Binding = chosen;
+            TrySaveConfig(cfg);
+            KeyPickerOpen = false;
+            Main.NewText($"Bound button '{btn.Label}' -> {btn.Binding}", new Color(110, 231, 183));
+        }
 
-                // Auto-update label only if user hadn't given it a custom name yet
-                if (string.IsNullOrWhiteSpace(btn.Label)
-                    || btn.Label.Equals(oldDefaultLabel, StringComparison.OrdinalIgnoreCase)
-                    || btn.Label.Equals("BTN", StringComparison.OrdinalIgnoreCase))
+        private static void TryHandleRadialEditorTap(float nx, float ny, BridgeConfig cfg, long now)
+        {
+            if (_lastEditUiTapTicks > 0 && ((now - _lastEditUiTapTicks) * 1000.0 / Stopwatch.Frequency) < 140.0)
+                return;
+
+            _lastEditUiTapTicks = now;
+
+            if (EditStudioLayout.GetRadialEditorCloseRect().Contains(nx, ny) || !EditStudioLayout.GetRadialEditorPanelRect().Contains(nx, ny))
+            {
+                RadialEditorOpen = false;
+                EditingRadialSlice = false;
+                return;
+            }
+
+            cfg.EnsureCustomButtonsSeeded();
+            for (int i = 0; i < cfg.RadialSlices.Count && i < 8; i++)
+            {
+                if (EditStudioLayout.GetRadialEditorSliceRect(i).Contains(nx, ny))
                 {
-                    btn.Label = ProfileManager.ShortLabelForBinding(chosen);
+                    SelectedRadialSlice = i;
+                    return;
                 }
+            }
 
+            // Bottom 5 actions: 0=+ADD, 1=KEY, 2=NAME, 3=CLR, 4=DEL
+            if (EditStudioLayout.GetRadialEditorActionRect(0).Contains(nx, ny))
+            {
+                if (cfg.RadialSlices.Count >= 8)
+                {
+                    Main.NewText("Radial Wheel already has the maximum of 8 slices.", new Color(248, 113, 113));
+                    return;
+                }
+                cfg.RadialSlices.Add(new RadialSlice("DASH", "Dash", "", cfg.RadialSlices.Count % ProfileManager.ButtonPalette.Length));
+                SelectedRadialSlice = cfg.RadialSlices.Count - 1;
                 TrySaveConfig(cfg);
-                KeyPickerOpen = false;
-                Main.NewText($"Bound button '{btn.Label}' -> {btn.Binding}", new Color(110, 231, 183));
+                return;
+            }
+
+            if (SelectedRadialSlice < 0 || SelectedRadialSlice >= cfg.RadialSlices.Count)
+                return;
+
+            if (EditStudioLayout.GetRadialEditorActionRect(1).Contains(nx, ny))
+            {
+                EditingRadialSlice = true;
+                KeyPickerOpen = true;
+                return;
+            }
+
+            if (EditStudioLayout.GetRadialEditorActionRect(2).Contains(nx, ny))
+            {
+                EditingRadialSlice = true;
+                OpenRenameModal(cfg.RadialSlices[SelectedRadialSlice].Label ?? "");
+                return;
+            }
+
+            if (EditStudioLayout.GetRadialEditorActionRect(3).Contains(nx, ny))
+            {
+                RadialSlice s = cfg.RadialSlices[SelectedRadialSlice];
+                s.ColorIndex = (s.ColorIndex + 1) % ProfileManager.ButtonPalette.Length;
+                TrySaveConfig(cfg);
+                return;
+            }
+
+            if (EditStudioLayout.GetRadialEditorActionRect(4).Contains(nx, ny))
+            {
+                if (cfg.RadialSlices.Count <= 2)
+                {
+                    Main.NewText("Keep at least 2 radial slices.", new Color(250, 204, 21));
+                    return;
+                }
+                cfg.RadialSlices.RemoveAt(SelectedRadialSlice);
+                SelectedRadialSlice = Math.Clamp(SelectedRadialSlice, 0, cfg.RadialSlices.Count - 1);
+                TrySaveConfig(cfg);
                 return;
             }
         }
