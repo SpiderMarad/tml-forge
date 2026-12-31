@@ -29,11 +29,13 @@ namespace UniversalKbmBridge.Core
         private static bool _manualUnlockRequested;
         private static long _lastSetPosTicks;
 
-        // Optional reflection cache for TerraVoxel 3D cursor-lock state (zero hard dependency)
+        // Optional reflection cache for TerraVoxel 3D cursor-lock & fullscreen map state (zero hard dependency)
         private static bool _tvProbed;
         private static PropertyInfo _tvActiveProp;
         private static PropertyInfo _tvGameProp;
         private static PropertyInfo _tvCursorLockedProp;
+        private static MemberInfo _tvMapOwnerMember;
+        private static MemberInfo _tvMapOpenMember;
         private static int _lockCenterX = 640;
         private static int _lockCenterY = 360;
         private static long _setPosWindowStartTicks;
@@ -200,11 +202,11 @@ namespace UniversalKbmBridge.Core
                     MonoModHooks.Add(kbGetState1, new Func<Func<PlayerIndex, KeyboardState>, PlayerIndex, KeyboardState>(Hook_KeyboardGetState1));
 
                 _hooksRegistered = true;
-                logger?.Info("UniversalKbmBridge v0.8.3: Registered latched Mouse & Keyboard virtual emitter hooks.");
+                logger?.Info("UniversalKbmBridge v0.8.4: Registered latched Mouse & Keyboard virtual emitter hooks.");
             }
             catch (Exception ex)
             {
-                logger?.Error($"UniversalKbmBridge v0.8.3: Failed to register emitter hooks: {ex}");
+                logger?.Error($"UniversalKbmBridge v0.8.4: Failed to register emitter hooks: {ex}");
             }
         }
 
@@ -216,6 +218,8 @@ namespace UniversalKbmBridge.Core
             _tvActiveProp = null;
             _tvGameProp = null;
             _tvCursorLockedProp = null;
+            _tvMapOwnerMember = null;
+            _tvMapOpenMember = null;
             Reset();
         }
 
@@ -339,30 +343,120 @@ namespace UniversalKbmBridge.Core
             }
         }
 
-        private static bool IsExternal3DCursorLocked()
+        private static void EnsureTerraVoxelProbed()
         {
-            if (!_tvProbed)
+            if (_tvProbed)
+                return;
+
+            _tvProbed = true;
+            try
             {
-                _tvProbed = true;
-                try
+                if (ModLoader.TryGetMod("TerraVoxel", out Mod tvMod))
                 {
-                    if (ModLoader.TryGetMod("TerraVoxel", out Mod tvMod))
-                    {
-                        Type vsType = tvMod.Code?.GetType("TerraVoxel.Core.VoxelSystem");
-                        Type vgType = tvMod.Code?.GetType("TerraVoxel.Core.VoxelGame");
-                        const BindingFlags st = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
-                        const BindingFlags inst = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-                        _tvActiveProp = vsType?.GetProperty("Active", st);
-                        _tvGameProp = vsType?.GetProperty("Game", st);
-                        _tvCursorLockedProp = vgType?.GetProperty("CursorLocked", inst);
-                    }
+                    Type vsType = tvMod.Code?.GetType("TerraVoxel.Core.VoxelSystem");
+                    Type vgType = tvMod.Code?.GetType("TerraVoxel.Core.VoxelGame");
+                    const BindingFlags st = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+                    const BindingFlags inst = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+                    _tvActiveProp = vsType?.GetProperty("Active", st);
+                    _tvGameProp = vsType?.GetProperty("Game", st);
+                    _tvCursorLockedProp = vgType?.GetProperty("CursorLocked", inst);
+
+                    if (vgType != null)
+                        ProbeTerraVoxelMapMember(vgType);
                 }
-                catch
+            }
+            catch
+            {
+                // Zero hard dependency if TerraVoxel is not installed
+            }
+        }
+
+        private static void ProbeTerraVoxelMapMember(Type vgType)
+        {
+            const BindingFlags inst = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+
+            static bool IsDirectMapFlagName(string name)
+            {
+                if (string.IsNullOrEmpty(name)) return false;
+                return name.Equals("MapOpen", StringComparison.OrdinalIgnoreCase)
+                    || name.Equals("FullMapOpen", StringComparison.OrdinalIgnoreCase)
+                    || name.Equals("IsMapOpen", StringComparison.OrdinalIgnoreCase)
+                    || name.Equals("WorldMapOpen", StringComparison.OrdinalIgnoreCase)
+                    || name.Equals("ShowFullMap", StringComparison.OrdinalIgnoreCase)
+                    || name.Equals("FullscreenMap", StringComparison.OrdinalIgnoreCase)
+                    || name.Equals("MapFullscreen", StringComparison.OrdinalIgnoreCase)
+                    || name.Equals("_mapOpen", StringComparison.OrdinalIgnoreCase)
+                    || name.Equals("_fullMapOpen", StringComparison.OrdinalIgnoreCase);
+            }
+
+            foreach (PropertyInfo p in vgType.GetProperties(inst))
+            {
+                if (p.PropertyType == typeof(bool) && p.CanRead && IsDirectMapFlagName(p.Name))
                 {
-                    // Zero hard dependency if TerraVoxel is not installed
+                    _tvMapOwnerMember = null;
+                    _tvMapOpenMember = p;
+                    return;
                 }
             }
 
+            foreach (FieldInfo f in vgType.GetFields(inst))
+            {
+                if (f.FieldType == typeof(bool) && IsDirectMapFlagName(f.Name))
+                {
+                    _tvMapOwnerMember = null;
+                    _tvMapOpenMember = f;
+                    return;
+                }
+            }
+
+            // Also inspect immediate *Map* sub-objects (e.g. WorldMap / FullMap / VoxelMap -> IsOpen / Open / Fullscreen)
+            static bool IsSubMapOpenName(string name)
+            {
+                return name.Equals("IsOpen", StringComparison.OrdinalIgnoreCase)
+                    || name.Equals("Open", StringComparison.OrdinalIgnoreCase)
+                    || name.Equals("Fullscreen", StringComparison.OrdinalIgnoreCase)
+                    || name.Equals("IsFullscreen", StringComparison.OrdinalIgnoreCase)
+                    || name.Equals("FullMapOpen", StringComparison.OrdinalIgnoreCase)
+                    || name.Equals("_isOpen", StringComparison.OrdinalIgnoreCase)
+                    || name.Equals("_open", StringComparison.OrdinalIgnoreCase);
+            }
+
+            foreach (MemberInfo m in vgType.GetMembers(inst))
+            {
+                Type mt = m is PropertyInfo mp ? mp.PropertyType : (m is FieldInfo mf ? mf.FieldType : null);
+                if (mt == null || mt.IsPrimitive || mt == typeof(string))
+                    continue;
+                if (!m.Name.Contains("Map", StringComparison.OrdinalIgnoreCase)
+                    && !mt.Name.Contains("Map", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (m.Name.Contains("Mini", StringComparison.OrdinalIgnoreCase)
+                    && !mt.Name.Contains("Full", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                foreach (PropertyInfo sp in mt.GetProperties(inst))
+                {
+                    if (sp.PropertyType == typeof(bool) && sp.CanRead && IsSubMapOpenName(sp.Name))
+                    {
+                        _tvMapOwnerMember = m;
+                        _tvMapOpenMember = sp;
+                        return;
+                    }
+                }
+                foreach (FieldInfo sf in mt.GetFields(inst))
+                {
+                    if (sf.FieldType == typeof(bool) && IsSubMapOpenName(sf.Name))
+                    {
+                        _tvMapOwnerMember = m;
+                        _tvMapOpenMember = sf;
+                        return;
+                    }
+                }
+            }
+        }
+
+        private static bool IsExternal3DCursorLocked()
+        {
+            EnsureTerraVoxelProbed();
             if (_tvActiveProp == null || _tvGameProp == null || _tvCursorLockedProp == null)
                 return false;
 
@@ -377,6 +471,76 @@ namespace UniversalKbmBridge.Core
             {
                 return false;
             }
+        }
+
+        public static bool IsExternal3DMapOpen()
+        {
+            EnsureTerraVoxelProbed();
+            if (_tvActiveProp == null || _tvGameProp == null || _tvMapOpenMember == null)
+                return false;
+
+            try
+            {
+                if (!(bool)(_tvActiveProp.GetValue(null) ?? false))
+                    return false;
+                object target = _tvGameProp.GetValue(null);
+                if (target == null)
+                    return false;
+                if (_tvMapOwnerMember is PropertyInfo op)
+                    target = op.GetValue(target);
+                else if (_tvMapOwnerMember is FieldInfo of)
+                    target = of.GetValue(target);
+                if (target == null)
+                    return false;
+
+                if (_tvMapOpenMember is PropertyInfo bp)
+                    return (bool)(bp.GetValue(target) ?? false);
+                if (_tvMapOpenMember is FieldInfo bf)
+                    return (bool)(bf.GetValue(target) ?? false);
+            }
+            catch
+            {
+                return false;
+            }
+            return false;
+        }
+
+        public static bool TryCloseExternal3DMap()
+        {
+            EnsureTerraVoxelProbed();
+            if (_tvActiveProp == null || _tvGameProp == null || _tvMapOpenMember == null)
+                return false;
+
+            try
+            {
+                if (!(bool)(_tvActiveProp.GetValue(null) ?? false))
+                    return false;
+                object target = _tvGameProp.GetValue(null);
+                if (target == null)
+                    return false;
+                if (_tvMapOwnerMember is PropertyInfo op)
+                    target = op.GetValue(target);
+                else if (_tvMapOwnerMember is FieldInfo of)
+                    target = of.GetValue(target);
+                if (target == null)
+                    return false;
+
+                if (_tvMapOpenMember is PropertyInfo bp && bp.CanWrite)
+                {
+                    bp.SetValue(target, false);
+                    return true;
+                }
+                if (_tvMapOpenMember is FieldInfo bf && !bf.IsInitOnly)
+                {
+                    bf.SetValue(target, false);
+                    return true;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+            return false;
         }
 
         public static void UpdateState(VirtualKbmState nextState, BridgeConfig cfg)
@@ -680,9 +844,9 @@ namespace UniversalKbmBridge.Core
                 }
 
                 // In MenuUi or 2D Passthrough mode: suppress accidental raw mouse click when touching INV, Settings, KB, joystick, or buttons
-                if ((_state.Mode == BridgeMode.MenuUi && (_state.BtnInvActive || _state.BtnSettingsActive || _state.BtnKeyboardActive))
+                if ((_state.Mode == BridgeMode.MenuUi && (_state.BtnInvActive || _state.BtnSettingsActive || _state.BtnKeyboardActive || _state.BtnMapCloseActive))
                     || (_state.Mode == BridgeMode.Passthrough
-                        && (_state.JoystickActive || _state.BtnInvActive || _state.BtnSettingsActive || _state.BtnKeyboardActive || _state.ActiveCustomButtonIndices.Count > 0)
+                        && (_state.JoystickActive || _state.BtnInvActive || _state.BtnSettingsActive || _state.BtnKeyboardActive || _state.BtnMapCloseActive || _state.ActiveCustomButtonIndices.Count > 0)
                         && !_state.MouseLeft))
                 {
                     return new MouseState(
@@ -765,13 +929,14 @@ namespace UniversalKbmBridge.Core
                     && RawInputCollector.IsSafeForPcKeepAlive();
 
                 bool injectGameplayKeys = !_state.EditModeFreeze && _state.Mode != BridgeMode.MenuUi;
+                bool injectUiPulse = !_state.EditModeFreeze && _state.UiPulseKey != Keys.None;
 
                 bool needGameplay = injectGameplayKeys && (
                     _state.KeyW || _state.KeyA || _state.KeyS || _state.KeyD
                     || _state.KeySpace || _state.KeyCrouch || _state.KeyInteract
                     || _state.ExtraKeys.Count > 0);
 
-                if (!needGameplay && !injectKeepAlive)
+                if (!needGameplay && !injectKeepAlive && !injectUiPulse)
                     return raw;
 
                 var keys = new List<Keys>(raw.GetPressedKeys());
@@ -807,6 +972,9 @@ namespace UniversalKbmBridge.Core
                     for (int i = 0; i < _state.ExtraKeys.Count; i++)
                         AddKey(true, _state.ExtraKeys[i]);
                 }
+
+                if (injectUiPulse)
+                    AddKey(true, _state.UiPulseKey);
 
                 if (injectKeepAlive)
                     AddKey(true, _activeKeepAliveKey);
