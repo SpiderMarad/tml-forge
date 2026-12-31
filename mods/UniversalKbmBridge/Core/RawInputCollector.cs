@@ -133,6 +133,13 @@ namespace UniversalKbmBridge.Core
             _ctrlMount = player.controlMount;
         }
 
+        public static bool IsFullscreenMapOpen()
+        {
+            return !Main.gameMenu
+                && !Main.ingameOptionsWindow
+                && (Main.mapFullscreen || VirtualKbmEmitter.IsExternal3DMapOpen());
+        }
+
         public static bool IsUiOpen()
         {
             return Main.gameMenu
@@ -143,6 +150,7 @@ namespace UniversalKbmBridge.Core
                 || Main.editSign
                 || Main.editChest
                 || Main.mapFullscreen
+                || VirtualKbmEmitter.IsExternal3DMapOpen()
                 || (PlayerInput.WritingText && !(InputRouter.LayoutEditMode && InputRouter.RenameModalOpen));
         }
 
@@ -481,7 +489,7 @@ namespace UniversalKbmBridge.Core
                         _mlContactPosProp = posProp;
                         _mlContactStateProp = stateProp;
                         _mlTouchAvailable = true;
-                        logger?.Info("UniversalKbmBridge v0.8.3: Bound tML Pocket Launcher 0.2.2+ MobileTouchInput.GetState().");
+                        logger?.Info("UniversalKbmBridge v0.8.4: Bound tML Pocket Launcher 0.2.2+ MobileTouchInput.GetState().");
                         return;
                     }
                 }
