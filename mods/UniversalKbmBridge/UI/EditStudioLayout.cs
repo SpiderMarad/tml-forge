@@ -6,13 +6,13 @@ namespace UniversalKbmBridge.UI
     public static class EditStudioLayout
     {
         // Shared normalized layout geometry so drawing and touch hit-testing match 1:1 on every screen size.
-        public const int ToolbarCols = 7;
+        public const int ToolbarCols = 6;
         public const int ToolbarRows = 2;
-        public const int ToolbarSlotCount = 14;
+        public const int ToolbarSlotCount = 12;
         public static readonly string[] ToolbarActionIds = new[]
         {
-            "ADD", "SZ-", "SZ+", "KEY", "NAME", "ICON", "LBL",
-            "MODE", "CLR", "SHP", "OP-", "OP+", "DEL", "DONE"
+            "ADD", "SZ-", "SZ+", "KEY", "NAME", "MODE",
+            "CLR", "SHP", "LBL", "OP", "DEL", "DONE"
         };
 
         public const int HeaderPillCount = 6;
@@ -28,18 +28,15 @@ namespace UniversalKbmBridge.UI
         public const int ModPickerRows = 8;
         public const int ModPickerPageSize = ModPickerCols * ModPickerRows;
 
-        public const int IconPickerCols = 6;
-        public const int IconPickerRows = 5;
-
         public static NormRect GetToolbarPanelRect()
         {
-            return new NormRect(0.10f, 0.112f, 0.80f, 0.212f);
+            return new NormRect(0.11f, 0.112f, 0.78f, 0.212f);
         }
 
         public static NormRect GetHeaderPillRect(int index)
         {
             const float startX = 0.486f;
-            const float totalW = 0.400f;
+            const float totalW = 0.390f;
             const float gap = 0.006f;
             float w = (totalW - gap * (HeaderPillCount - 1)) / HeaderPillCount;
             return new NormRect(startX + index * (w + gap), 0.123f, w, 0.045f);
@@ -49,9 +46,9 @@ namespace UniversalKbmBridge.UI
         {
             int row = slotIndex / ToolbarCols;
             int col = slotIndex % ToolbarCols;
-            const float startX = 0.114f;
-            const float totalW = 0.772f;
-            const float gapX = 0.007f;
+            const float startX = 0.126f;
+            const float totalW = 0.748f;
+            const float gapX = 0.008f;
             float btnW = (totalW - gapX * (ToolbarCols - 1)) / ToolbarCols;
             float x = startX + col * (btnW + gapX);
             float y = row == 0 ? 0.181f : 0.250f;
@@ -119,50 +116,24 @@ namespace UniversalKbmBridge.UI
             return new NormRect(startX + col * (cellW + gapX), startY + row * (cellH + gapY), cellW, cellH);
         }
 
-        // --- Visual 29-Icon Picker Modal ---
-        public static NormRect GetIconPickerPanelRect()
-        {
-            return new NormRect(0.11f, 0.334f, 0.78f, 0.585f);
-        }
-
-        public static NormRect GetIconPickerCloseRect()
-        {
-            return new NormRect(0.795f, 0.346f, 0.080f, 0.048f);
-        }
-
-        public static NormRect GetIconPickerCellRect(int index)
-        {
-            int row = index / IconPickerCols;
-            int col = index % IconPickerCols;
-            const float startX = 0.128f;
-            const float startY = 0.406f;
-            const float totalW = 0.744f;
-            const float totalH = 0.498f;
-            const float gapX = 0.010f;
-            const float gapY = 0.012f;
-            float cellW = (totalW - gapX * (IconPickerCols - 1)) / IconPickerCols;
-            float cellH = (totalH - gapY * (IconPickerRows - 1)) / IconPickerRows;
-            return new NormRect(startX + col * (cellW + gapX), startY + row * (cellH + gapY), cellW, cellH);
-        }
-
         // --- Visual Radial Wheel SLICES Editor ---
         public static NormRect GetRadialEditorPanelRect()
         {
-            return new NormRect(0.13f, 0.334f, 0.74f, 0.575f);
+            return new NormRect(0.14f, 0.334f, 0.72f, 0.575f);
         }
 
         public static NormRect GetRadialEditorCloseRect()
         {
-            return new NormRect(0.775f, 0.346f, 0.080f, 0.048f);
+            return new NormRect(0.765f, 0.346f, 0.080f, 0.048f);
         }
 
         public static NormRect GetRadialEditorSliceRect(int index)
         {
             int row = index / 2;
             int col = index % 2;
-            const float startX = 0.150f;
+            const float startX = 0.160f;
             const float startY = 0.410f;
-            const float totalW = 0.700f;
+            const float totalW = 0.680f;
             const float totalH = 0.390f;
             const float gapX = 0.014f;
             const float gapY = 0.012f;
@@ -173,43 +144,38 @@ namespace UniversalKbmBridge.UI
 
         public static NormRect GetRadialEditorActionRect(int index)
         {
-            // 6 action buttons across bottom: + ADD | KEY/MOD | NAME | ICON | CLR | DEL
-            const float startX = 0.150f;
-            const float totalW = 0.700f;
-            const float gap = 0.008f;
-            float w = (totalW - gap * 5f) / 6f;
+            // 5 action buttons across bottom: + ADD | KEY/MOD | RENAME | COLOR | DELETE
+            const float startX = 0.160f;
+            const float totalW = 0.680f;
+            const float gap = 0.010f;
+            float w = (totalW - gap * 4f) / 5f;
             return new NormRect(startX + index * (w + gap), 0.822f, w, 0.068f);
         }
 
-        // --- Compact top-only Android Rename bar (4 buttons: CANCEL | CLEAR | ICONS | SAVE) ---
+        // --- Compact top-only Android Rename bar (3 clean buttons: CANCEL | CLEAR | SAVE) ---
         public static NormRect GetRenamePanelRect()
         {
-            return new NormRect(0.14f, 0.050f, 0.72f, 0.235f);
+            return new NormRect(0.16f, 0.050f, 0.68f, 0.235f);
         }
 
         public static NormRect GetRenamePreviewRect()
         {
-            return new NormRect(0.160f, 0.105f, 0.680f, 0.088f);
+            return new NormRect(0.180f, 0.105f, 0.640f, 0.088f);
         }
 
         public static NormRect GetRenameCancelRect()
         {
-            return new NormRect(0.160f, 0.205f, 0.145f, 0.066f);
+            return new NormRect(0.180f, 0.205f, 0.195f, 0.066f);
         }
 
         public static NormRect GetRenameClearRect()
         {
-            return new NormRect(0.315f, 0.205f, 0.135f, 0.066f);
-        }
-
-        public static NormRect GetRenameIconRect()
-        {
-            return new NormRect(0.460f, 0.205f, 0.165f, 0.066f);
+            return new NormRect(0.390f, 0.205f, 0.185f, 0.066f);
         }
 
         public static NormRect GetRenameOkRect()
         {
-            return new NormRect(0.635f, 0.205f, 0.205f, 0.066f);
+            return new NormRect(0.590f, 0.205f, 0.230f, 0.066f);
         }
 
         // --- Live Sensitivity, Gyro & Style Mini-Panel (Quick Dock -> SENS) ---
