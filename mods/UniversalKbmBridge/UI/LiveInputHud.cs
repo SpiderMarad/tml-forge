@@ -67,7 +67,7 @@ namespace UniversalKbmBridge.UI
 
             var lines = new List<(string Text, Color Color)>(20)
             {
-                ($"[Universal KB/M Bridge v0.7.3]  {modeTag}  |  Hide: {LauncherOverlaySuppressor.StatusSummary}", new Color(56, 189, 248)),
+                ($"[Universal KB/M Bridge v0.8.0]  {modeTag}  |  Hide: {LauncherOverlaySuppressor.StatusSummary}", new Color(56, 189, 248)),
                 ($"Out   : {v.BuildOutputSummary()}", (v.MouseLeft || v.MouseRight || v.KeySpace || v.JoystickActive || v.ExtraKeys.Count > 0) ? new Color(110, 231, 183) : new Color(226, 232, 240)),
                 ($"Roles : {v.ActiveRolesSummary}  |  Lock: {lockText}",
                     s.LockLatched ? new Color(251, 146, 60) : new Color(148, 163, 184)),
@@ -77,7 +77,7 @@ namespace UniversalKbmBridge.UI
                     ? $"GP[{s.ActiveGamePadSlot}:{presetTag}] : LS({s.LeftStick.X:0.00},{s.LeftStick.Y:0.00}) RS({s.RightStick.X:0.00},{s.RightStick.Y:0.00}) LT:{s.LeftTrigger:0.0} RT:{s.RightTrigger:0.0} [{s.GamePadButtonsSummary}]"
                     : $"GP    : disconnected (Preset: {presetTag})",
                     s.GamePadConnected ? new Color(253, 224, 71) : new Color(148, 163, 184)),
-                ($"Touch : {(s.TouchApiAvailable ? $"[{s.TouchSource}] conn={(s.TouchConnected ? 1 : 0)} n={s.TouchCount} [{s.TouchSummary}]" : "Touch API unavailable")}",
+                ($"Touch : {(s.TouchApiAvailable ? $"[{s.TouchSource}] conn={(s.TouchConnected ? 1 : 0)} n={s.TouchCount} [{s.TouchSummary}]" : "Touch API unavailable")} | Gyro: {AndroidGyroProvider.StatusSummary}",
                     s.TouchCount > 0 ? new Color(244, 114, 182) : new Color(148, 163, 184)),
             };
 
