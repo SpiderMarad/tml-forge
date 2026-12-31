@@ -28,6 +28,8 @@ namespace UniversalKbmBridge.UI
         private static Texture2D _panelShadow;
         private static Texture2D _stickDome;
         private static Texture2D _stickGuide;
+        private static Texture2D _gamepadNeonGlow;
+        private static Texture2D _gamepadNeonBody;
 
         private static bool _initialized;
 
@@ -49,6 +51,7 @@ namespace UniversalKbmBridge.UI
                 BuildSquircleTextures(gd);
                 BuildPanelTextures(gd);
                 BuildJoystickTextures(gd);
+                BuildNeonGamepadTextures(gd);
             }
             catch
             {
@@ -63,12 +66,14 @@ namespace UniversalKbmBridge.UI
             {
                 _circleShadow, _circleGlass, _circleRim, _circleInnerRim, _circleGlow,
                 _squircleShadow, _squircleGlass, _squircleRim, _squircleInnerRim,
-                _panelFill, _panelBorder, _panelShadow, _stickDome, _stickGuide
+                _panelFill, _panelBorder, _panelShadow, _stickDome, _stickGuide,
+                _gamepadNeonGlow, _gamepadNeonBody
             };
 
             _circleShadow = _circleGlass = _circleRim = _circleInnerRim = _circleGlow = null;
             _squircleShadow = _squircleGlass = _squircleRim = _squircleInnerRim = null;
             _panelFill = _panelBorder = _panelShadow = _stickDome = _stickGuide = null;
+            _gamepadNeonGlow = _gamepadNeonBody = null;
             _initialized = false;
 
             Main.QueueMainThreadAction(() =>
@@ -574,6 +579,128 @@ namespace UniversalKbmBridge.UI
             else
             {
                 sb.Draw(pixel, new Rectangle(kx - knobRadiusPx, ky - knobRadiusPx, knobRadiusPx * 2, knobRadiusPx * 2), stickColor * effOp);
+            }
+        }
+
+        private static float SdfCapsule(float px, float py, float ax, float ay, float bx, float by, float r)
+        {
+            float pax = px - ax, pay = py - ay;
+            float bax = bx - ax, bay = by - ay;
+            float denom = MathF.Max(0.0001f, bax * bax + bay * bay);
+            float h = Math.Clamp((pax * bax + pay * bay) / denom, 0f, 1f);
+            float dx = pax - bax * h;
+            float dy = pay - bay * h;
+            return MathF.Sqrt(dx * dx + dy * dy) - r;
+        }
+
+        private static float SmoothMin(float a, float b, float k)
+        {
+            float h = MathF.Max(k - MathF.Abs(a - b), 0f) / k;
+            return MathF.Min(a, b) - h * h * k * 0.25f;
+        }
+
+        private static void BuildNeonGamepadTextures(GraphicsDevice gd)
+        {
+            const int w = 160;
+            const int h = 104;
+            float cx = (w - 1) * 0.5f;
+            float cy = (h - 1) * 0.5f;
+
+            var glow = new Color[w * h];
+            var body = new Color[w * h];
+
+            for (int y = 0; y < h; y++)
+            {
+                float py = y - cy;
+                for (int x = 0; x < w; x++)
+                {
+                    float px = x - cx;
+                    float ax = MathF.Abs(px);
+                    int idx = y * w + x;
+
+                    // Ergonomic dual-stick controller silhouette via smooth SDF union
+                    float grip = SdfCapsule(ax, py, 33f, 2f, 46f, 26f, 15.5f);
+                    float face = MathF.Sqrt((ax - 32f) * (ax - 32f) + (py + 4f) * (py + 4f)) - 21f;
+                    float bridge = SdfRoundedBox(ax, py + 7f, 34f, 15f, 8f);
+                    float bumper = SdfRoundedBox(ax - 32f, py + 25f, 13f, 3.8f, 3.2f);
+                    float sd = SmoothMin(grip, face, 8f);
+                    sd = SmoothMin(sd, bridge, 6f);
+                    sd = SmoothMin(sd, bumper, 2.5f);
+
+                    // Soft multi-layer neon bloom halo outside and just inside the contour
+                    float distOutline = MathF.Abs(sd);
+                    float outerBloom = sd >= 0f
+                        ? Math.Clamp(1f - sd / 17f, 0f, 1f)
+                        : Math.Clamp(1f - (-sd) / 11f, 0f, 1f) * 0.55f;
+                    float haloA = outerBloom * outerBloom * 0.85f;
+                    glow[idx] = haloA > 0.002f ? Color.White * haloA : Color.Transparent;
+
+                    // Crisp glowing neon silhouette outline + internal details (D-pad, ABXY, analog rings, guide dot)
+                    float lineA = Math.Clamp(2.5f - distOutline, 0f, 1f);
+
+                    // Left D-pad cross at (-32, -5)
+                    float dpadV = SdfRoundedBox(px + 32f, py + 5f, 2.4f, 7.8f, 1.0f);
+                    float dpadH = SdfRoundedBox(px + 32f, py + 5f, 7.8f, 2.4f, 1.0f);
+                    float dpadA = Math.Clamp(0.9f - MathF.Min(dpadV, dpadH), 0f, 1f);
+
+                    // Right ABXY diamond at (+32, -5)
+                    float dTop = MathF.Sqrt((px - 32f) * (px - 32f) + (py + 11.5f) * (py + 11.5f)) - 2.6f;
+                    float dBot = MathF.Sqrt((px - 32f) * (px - 32f) + (py - 1.5f) * (py - 1.5f)) - 2.6f;
+                    float dLft = MathF.Sqrt((px - 25.5f) * (px - 25.5f) + (py + 5f) * (py + 5f)) - 2.6f;
+                    float dRgt = MathF.Sqrt((px - 38.5f) * (px - 38.5f) + (py + 5f) * (py + 5f)) - 2.6f;
+                    float abxyA = Math.Clamp(0.9f - MathF.Min(MathF.Min(dTop, dBot), MathF.Min(dLft, dRgt)), 0f, 1f);
+
+                    // Dual analog stick rings neatly inside lower bridge at (-14.5, +4.5) and (+14.5, +4.5)
+                    float stickL = MathF.Abs(MathF.Sqrt((px + 14.5f) * (px + 14.5f) + (py - 4.5f) * (py - 4.5f)) - 5.2f) - 1.3f;
+                    float stickR = MathF.Abs(MathF.Sqrt((px - 14.5f) * (px - 14.5f) + (py - 4.5f) * (py - 4.5f)) - 5.2f) - 1.3f;
+                    float stickA = Math.Clamp(0.9f - MathF.Min(stickL, stickR), 0f, 1f);
+
+                    // Center Guide / Home LED at (0, -7)
+                    float guideD = MathF.Sqrt(px * px + (py + 7f) * (py + 7f)) - 2.4f;
+                    float guideA = Math.Clamp(0.9f - guideD, 0f, 1f);
+
+                    float detailA = MathF.Max(MathF.Max(dpadA, abxyA), MathF.Max(stickA, guideA));
+                    float rimAndDetail = MathF.Max(lineA, detailA * 0.92f);
+                    float interiorA = sd < 0f ? Math.Clamp(-sd * 0.35f, 0f, 0.24f) : 0f;
+
+                    float finalA = MathF.Max(rimAndDetail, interiorA);
+                    if (finalA > 0.002f)
+                    {
+                        float lum = rimAndDetail > 0.12f ? Math.Clamp(0.82f + rimAndDetail * 0.18f, 0f, 1f) : 0.22f;
+                        body[idx] = new Color(lum, lum, lum, 1f) * finalA;
+                    }
+                }
+            }
+
+            _gamepadNeonGlow = new Texture2D(gd, w, h);
+            _gamepadNeonGlow.SetData(glow);
+            _gamepadNeonBody = new Texture2D(gd, w, h);
+            _gamepadNeonBody.SetData(body);
+        }
+
+        public static void DrawNeonGamepadBadge(SpriteBatch sb, Texture2D pixel, Rectangle pillRect, bool expanded, Color neonColor)
+        {
+            // Smooth subtle breathing neon pulse when idle; brightens cleanly when expanded
+            float pulse = 0.5f + 0.5f * MathF.Sin((float)(Main.GlobalTimeWrappedHourly * 2.6));
+            float baseAlpha = expanded ? 0.88f : (0.30f + pulse * 0.16f);
+            float glowAlpha = expanded ? 0.65f : (0.20f + pulse * 0.18f);
+
+            int iconH = Math.Max(34, (int)(pillRect.Height * 1.18f));
+            int iconW = (int)(iconH * (160f / 104f));
+            int cx = pillRect.X + pillRect.Width / 2;
+            int cy = pillRect.Y + pillRect.Height / 2;
+            var iconRect = new Rectangle(cx - iconW / 2, cy - iconH / 2, iconW, iconH);
+
+            if (_gamepadNeonGlow != null && _gamepadNeonBody != null)
+            {
+                var outerGlowRect = new Rectangle(iconRect.X - 6, iconRect.Y - 4, iconRect.Width + 12, iconRect.Height + 8);
+                sb.Draw(_gamepadNeonGlow, outerGlowRect, neonColor * (glowAlpha * 0.65f));
+                sb.Draw(_gamepadNeonGlow, iconRect, Color.Lerp(neonColor, Color.White, 0.25f) * glowAlpha);
+                sb.Draw(_gamepadNeonBody, iconRect, Color.Lerp(neonColor, Color.White, 0.42f) * baseAlpha);
+            }
+            else
+            {
+                DrawGlassPanel(sb, pixel, pillRect, new Color(8, 16, 30) * (baseAlpha * 0.6f), neonColor * baseAlpha, pillRect.Height / 2);
             }
         }
     }
