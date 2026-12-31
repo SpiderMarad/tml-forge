@@ -16,7 +16,6 @@ namespace UniversalKbmBridge.UI
         public static void Unload()
         {
             LauncherSkinLoader.Unload();
-            OverlayIcons.Unload();
             OverlayTheme.Unload();
         }
 
@@ -38,7 +37,6 @@ namespace UniversalKbmBridge.UI
                 return true;
 
             OverlayTheme.EnsureLoaded();
-            OverlayIcons.EnsureLoaded();
             SpriteBatch sb = Main.spriteBatch;
             RawInputSnapshot rawSnap = RawInputCollector.Current;
             bool physicalGamepad = rawSnap != null && rawSnap.GamePadConnected;
@@ -180,9 +178,7 @@ namespace UniversalKbmBridge.UI
                 if (!InputRouter.RenameModalOpen)
                     DrawEditToolbar(sb, pixel, font, cfg);
 
-                if (InputRouter.IconPickerOpen)
-                    DrawIconPickerModal(sb, pixel, font, cfg);
-                else if (InputRouter.KeyPickerOpen)
+                if (InputRouter.KeyPickerOpen)
                     DrawKeyPickerModal(sb, pixel, font, cfg);
                 else if (InputRouter.RadialEditorOpen)
                     DrawRadialEditorModal(sb, pixel, font, cfg);
@@ -260,8 +256,7 @@ namespace UniversalKbmBridge.UI
                     "ADD" => "+ ADD",
                     "SHP" => cfg.UseCircularButtons ? "ROUND" : "SQRCLE",
                     "LBL" => cfg.ShowMiniLabelWithIcon ? "LBL:ON" : "LBL",
-                    "OP-" => $"OP- {(int)(cfg.VirtualButtonOpacity * 100f)}%",
-                    "OP+" => "OP+",
+                    "OP" => $"OP {(int)(cfg.VirtualButtonOpacity * 100f)}%",
                     "KEY" => isStick
                         ? (cfg.JoystickOutputMode == 1 ? "ARROWS" : (cfg.JoystickOutputMode == 2 ? "TRIGS" : "WASD"))
                         : "KEY",
@@ -276,10 +271,10 @@ namespace UniversalKbmBridge.UI
 
                 bool enabled = id switch
                 {
-                    "ADD" or "SHP" or "LBL" or "OP-" or "OP+" or "DONE" => true,
+                    "ADD" or "SHP" or "LBL" or "OP" or "DONE" => true,
                     "SZ-" or "SZ+" => canResize,
                     "KEY" or "MODE" or "CLR" or "DEL" => isCustom || isStick,
-                    "NAME" or "ICON" => isCustom,
+                    "NAME" => isCustom,
                     _ => true
                 };
 
@@ -289,7 +284,7 @@ namespace UniversalKbmBridge.UI
                     "DONE" => new Color(56, 189, 248),
                     "DEL" => new Color(248, 113, 113),
                     "SHP" or "LBL" => new Color(56, 189, 248),
-                    "KEY" or "NAME" or "ICON" => new Color(250, 204, 21),
+                    "KEY" or "NAME" => new Color(250, 204, 21),
                     _ => new Color(160, 174, 192)
                 };
 
@@ -297,7 +292,6 @@ namespace UniversalKbmBridge.UI
                     accent = new Color(71, 85, 105);
 
                 bool highlight = (id == "KEY" && InputRouter.KeyPickerOpen)
-                    || (id == "ICON" && InputRouter.IconPickerOpen)
                     || (id == "MODE" && InputRouter.RadialEditorOpen)
                     || (id == "NAME" && InputRouter.RenameModalOpen)
                     || (id == "SHP" && cfg.UseCircularButtons)
@@ -550,87 +544,12 @@ namespace UniversalKbmBridge.UI
                 LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, cell, text, sel, acc, 0.92f, 0.72f, showStatusDot: true);
             }
 
-            string[] acts = new[] { "+ ADD", "KEY / MOD", "RENAME", "ICON", "COLOR", "DELETE" };
-            Color[] accs = new[] { new Color(52, 211, 153), new Color(250, 204, 21), new Color(56, 189, 248), new Color(250, 204, 21), new Color(168, 85, 247), new Color(248, 113, 113) };
-            for (int a = 0; a < 6; a++)
+            string[] acts = new[] { "+ ADD", "KEY / MOD", "RENAME", "COLOR", "DELETE" };
+            Color[] accs = new[] { new Color(52, 211, 153), new Color(250, 204, 21), new Color(56, 189, 248), new Color(168, 85, 247), new Color(248, 113, 113) };
+            for (int a = 0; a < 5; a++)
             {
                 Rectangle r = EditStudioLayout.GetRadialEditorActionRect(a).ToScreenRect(sw, sh);
-                LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, r, acts[a], a == 0, accs[a], 0.92f, 0.68f);
-            }
-        }
-
-        private static void DrawIconPickerModal(SpriteBatch sb, Texture2D pixel, DynamicSpriteFont font, BridgeConfig cfg)
-        {
-            int sw = Main.screenWidth;
-            int sh = Main.screenHeight;
-            BridgeVisualStyle style = cfg.VisualStyle;
-            Rectangle panel = EditStudioLayout.GetIconPickerPanelRect().ToScreenRect(sw, sh);
-            LauncherSkinLoader.DrawStyledPanel(sb, pixel, style, panel, new Color(8, 13, 26) * 0.96f, new Color(250, 204, 21) * 0.90f, 16);
-
-            string curIcon = "";
-            Color btnAccent = LauncherSkinLoader.GetStylePrimaryAccent(style);
-            if (InputRouter.EditingRadialSlice && cfg.RadialSlices != null && InputRouter.SelectedRadialSlice >= 0 && InputRouter.SelectedRadialSlice < cfg.RadialSlices.Count)
-            {
-                RadialSlice rs = cfg.RadialSlices[InputRouter.SelectedRadialSlice];
-                curIcon = rs.Icon ?? "";
-                btnAccent = ProfileManager.GetAccentColor(rs.ColorIndex);
-            }
-            else if (InputRouter.SelectedCustomIndex >= 0 && cfg.CustomButtons != null && InputRouter.SelectedCustomIndex < cfg.CustomButtons.Count)
-            {
-                CustomTouchButton btn = cfg.CustomButtons[InputRouter.SelectedCustomIndex];
-                curIcon = btn.Icon ?? "";
-                btnAccent = ProfileManager.GetAccentColor(btn.ColorIndex);
-            }
-
-            string title = InputRouter.EditingRadialSlice
-                ? "CHOOSE RADIAL SLICE ICON  (29 Crisp Vector Icons)"
-                : "CHOOSE BUTTON ICON  (29 Crisp Vector Icons — Tap TEXT/AUTO to reset)";
-            Utils.DrawBorderStringFourWay(sb, font, title, panel.X + 18f, panel.Y + 13f, LauncherSkinLoader.GetStylePrimaryAccent(style), Color.Black, Vector2.Zero, 0.78f);
-
-            Rectangle closeR = EditStudioLayout.GetIconPickerCloseRect().ToScreenRect(sw, sh);
-            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, closeR, "CLOSE", false, new Color(248, 113, 113), 0.92f, 0.68f);
-
-            string[] choices = OverlayIcons.PickerOrder;
-            for (int i = 0; i < choices.Length; i++)
-            {
-                Rectangle cell = EditStudioLayout.GetIconPickerCellRect(i).ToScreenRect(sw, sh);
-                string iconId = choices[i];
-                bool isCur = iconId.Equals(curIcon, StringComparison.OrdinalIgnoreCase)
-                    || (iconId == "None" && string.IsNullOrEmpty(curIcon));
-
-                Color acc = iconId == "None" ? new Color(148, 163, 184) : btnAccent;
-                LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, cell, "", isCur, acc, 0.88f, 0.66f);
-
-                Texture2D iconTex = OverlayIcons.GetIcon(iconId);
-                string shortName = OverlayIcons.ShortPickerName(iconId);
-
-                if (iconTex != null)
-                {
-                    float maxIcon = Math.Min(cell.Width * 0.42f, cell.Height * 0.50f);
-                    float aspect = iconTex.Width / (float)Math.Max(1, iconTex.Height);
-                    int iw = aspect >= 1f ? (int)maxIcon : (int)(maxIcon * aspect);
-                    int ih = aspect >= 1f ? (int)(maxIcon / aspect) : (int)maxIcon;
-                    int ix = cell.X + (cell.Width - iw) / 2;
-                    int iy = cell.Y + Math.Max(4, (int)(cell.Height * 0.14f));
-                    sb.Draw(iconTex, new Rectangle(ix + 1, iy + 1, iw, ih), Color.Black * 0.65f);
-                    sb.Draw(iconTex, new Rectangle(ix, iy, iw, ih), isCur ? Color.White : acc);
-
-                    float lblScale = 0.58f;
-                    Vector2 lsz = font.MeasureString(shortName) * lblScale;
-                    Utils.DrawBorderStringFourWay(sb, font, shortName, cell.X + (cell.Width - lsz.X) * 0.5f, cell.Bottom - lsz.Y - 3f, Color.White * 0.90f, Color.Black, Vector2.Zero, lblScale);
-                }
-                else
-                {
-                    float lblScale = 0.72f;
-                    string noneLbl = "TEXT/AUTO";
-                    Vector2 lsz = font.MeasureString(noneLbl) * lblScale;
-                    if (lsz.X > cell.Width - 10f)
-                    {
-                        lblScale *= (cell.Width - 10f) / Math.Max(1f, lsz.X);
-                        lsz = font.MeasureString(noneLbl) * lblScale;
-                    }
-                    Utils.DrawBorderStringFourWay(sb, font, noneLbl, cell.X + (cell.Width - lsz.X) * 0.5f, cell.Y + (cell.Height - lsz.Y) * 0.5f + 2f, isCur ? Color.White : acc, Color.Black, Vector2.Zero, lblScale);
-                }
+                LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, r, acts[a], a == 0, accs[a], 0.92f, 0.70f);
             }
         }
 
@@ -643,7 +562,7 @@ namespace UniversalKbmBridge.UI
             LauncherSkinLoader.DrawStyledPanel(sb, pixel, style, panel, new Color(8, 13, 26) * 0.96f, new Color(56, 189, 248) * 0.92f, 16);
 
             string header = string.IsNullOrEmpty(InputRouter.RenameNotice)
-                ? "RENAME BUTTON — Type on Android Keyboard & press Enter (or tap ICONS)"
+                ? "RENAME BUTTON — Type on Android Keyboard & press Enter (Max 8 chars)"
                 : InputRouter.RenameNotice;
             Color hdrCol = string.IsNullOrEmpty(InputRouter.RenameNotice) ? LauncherSkinLoader.GetStylePrimaryAccent(style) : new Color(250, 204, 21);
             Utils.DrawBorderStringFourWay(sb, font, header, panel.X + 18f, panel.Y + 10f, hdrCol, Color.Black, Vector2.Zero, 0.74f);
@@ -652,29 +571,14 @@ namespace UniversalKbmBridge.UI
             Rectangle previewRect = EditStudioLayout.GetRenamePreviewRect().ToScreenRect(sw, sh);
             LauncherSkinLoader.DrawStyledPanel(sb, pixel, style, previewRect, new Color(15, 24, 44) * 0.96f, new Color(56, 189, 248), 12);
 
-            int textLeftX = previewRect.X + 16;
-            if (!string.IsNullOrEmpty(InputRouter.RenameDraftIcon))
-            {
-                Texture2D previewIcon = OverlayIcons.GetIcon(InputRouter.RenameDraftIcon);
-                if (previewIcon != null)
-                {
-                    int iconSz = Math.Max(22, previewRect.Height - 16);
-                    int iy = previewRect.Y + (previewRect.Height - iconSz) / 2;
-                    sb.Draw(previewIcon, new Rectangle(textLeftX + 1, iy + 1, iconSz, iconSz), Color.Black * 0.65f);
-                    sb.Draw(previewIcon, new Rectangle(textLeftX, iy, iconSz, iconSz), new Color(250, 204, 21));
-                    textLeftX += iconSz + 12;
-                }
-            }
-
             string draftText = InputRouter.RenameDraft + "_";
             float pScale = Math.Clamp(previewRect.Height / 44f, 0.85f, 1.35f);
-            Utils.DrawBorderStringFourWay(sb, font, draftText, textLeftX, previewRect.Y + (previewRect.Height - font.LineSpacing * pScale) * 0.5f + 2f, Color.White, Color.Black, Vector2.Zero, pScale);
+            Utils.DrawBorderStringFourWay(sb, font, draftText, previewRect.X + 16f, previewRect.Y + (previewRect.Height - font.LineSpacing * pScale) * 0.5f + 2f, Color.White, Color.Black, Vector2.Zero, pScale);
 
-            // Clean 4-button action row: CANCEL | CLEAR | ICONS | SAVE
-            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, EditStudioLayout.GetRenameCancelRect().ToScreenRect(sw, sh), "CANCEL", false, new Color(248, 113, 113), 0.94f, 0.72f);
-            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, EditStudioLayout.GetRenameClearRect().ToScreenRect(sw, sh), "CLEAR", false, new Color(148, 163, 184), 0.94f, 0.72f);
-            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, EditStudioLayout.GetRenameIconRect().ToScreenRect(sw, sh), "ICONS", false, new Color(250, 204, 21), 0.94f, 0.72f);
-            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, EditStudioLayout.GetRenameOkRect().ToScreenRect(sw, sh), "SAVE", true, new Color(52, 211, 153), 0.96f, 0.74f);
+            // Clean 3-button action row: CANCEL | CLEAR | SAVE
+            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, EditStudioLayout.GetRenameCancelRect().ToScreenRect(sw, sh), "CANCEL", false, new Color(248, 113, 113), 0.94f, 0.74f);
+            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, EditStudioLayout.GetRenameClearRect().ToScreenRect(sw, sh), "CLEAR", false, new Color(148, 163, 184), 0.94f, 0.74f);
+            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, EditStudioLayout.GetRenameOkRect().ToScreenRect(sw, sh), "SAVE", true, new Color(52, 211, 153), 0.96f, 0.76f);
         }
 
         private static void DrawVirtualJoystick(SpriteBatch sb, Texture2D pixel, DynamicSpriteFont font, BridgeConfig cfg, VirtualKbmState st, float opacity, bool selected)
@@ -1013,39 +917,25 @@ namespace UniversalKbmBridge.UI
             glyph = null;
             tintVectorIcon = false;
 
-            // 1. Explicit "None" -> user forced clean text label via Icon Picker
-            if (!string.IsNullOrEmpty(iconId) && iconId.Equals("None", StringComparison.OrdinalIgnoreCase))
-                return;
-
-            // 2. Explicit custom icon chosen in the 29-Icon Picker -> honor it across every theme
-            if (!string.IsNullOrEmpty(iconId))
+            // 1. F5 button (3D Camera / Perspective Toggle) -> crisp Eye icon by default whenever F5 is added or selected!
+            if (!string.IsNullOrWhiteSpace(binding) && binding.Trim().Equals("F5", StringComparison.OrdinalIgnoreCase))
             {
-                Texture2D customVec = OverlayIcons.GetIcon(iconId);
-                if (customVec != null)
+                Texture2D eye = OverlayTheme.F5EyeIcon;
+                if (eye != null)
                 {
-                    glyph = customVec;
+                    glyph = eye;
                     tintVectorIcon = true;
                     return;
                 }
             }
 
-            // 3. Default dynamic live item sprite (HeldItem on LMB, hovered interactable on RMB, Hook/Mount/Heal/Mana)
+            // 2. Dynamic live item sprite (HeldItem on LMB, hovered interactable on RMB, Hook/Mount/Heal/Mana)
             liveItem = ResolveDynamicButtonItem(cfg, kind);
             if (liveItem != null)
                 return;
 
-            // 4. Native launcher pack glyph (Fargo / Calamity / Default SVG / Classic PE)
+            // 3. Native launcher pack glyph (Fargo / Calamity / Default SVG / Classic PE)
             glyph = LauncherSkinLoader.GetNativeActionGlyph(cfg.VisualStyle, kind, binding, label);
-            if (glyph != null)
-                return;
-
-            // 5. Fallback crisp vector icon (e.g. Gear / Keyboard / Radial in Glass mode or emoji-labeled buttons)
-            Texture2D fallbackVec = OverlayIcons.ResolveForButton("", label, kind);
-            if (fallbackVec != null)
-            {
-                glyph = fallbackVec;
-                tintVectorIcon = true;
-            }
         }
 
         private static Item ResolveDynamicButtonItem(BridgeConfig cfg, SpecialBindingKind kind)
