@@ -74,6 +74,7 @@ namespace UniversalKbmBridge.Core
         private static bool _keepAliveFlip;
         private static uint _lastKeepAliveGameTick;
         private static int _prevTouchCountForKeepAlive;
+        private static bool _prevGamepadConnected;
         private static Keys _activeKeepAliveKey = Keys.None;
 
         public static VirtualKbmState State => _state;
@@ -199,11 +200,11 @@ namespace UniversalKbmBridge.Core
                     MonoModHooks.Add(kbGetState1, new Func<Func<PlayerIndex, KeyboardState>, PlayerIndex, KeyboardState>(Hook_KeyboardGetState1));
 
                 _hooksRegistered = true;
-                logger?.Info("UniversalKbmBridge v0.8.2: Registered latched Mouse & Keyboard virtual emitter hooks.");
+                logger?.Info("UniversalKbmBridge v0.8.3: Registered latched Mouse & Keyboard virtual emitter hooks.");
             }
             catch (Exception ex)
             {
-                logger?.Error($"UniversalKbmBridge v0.8.2: Failed to register emitter hooks: {ex}");
+                logger?.Error($"UniversalKbmBridge v0.8.3: Failed to register emitter hooks: {ex}");
             }
         }
 
@@ -244,6 +245,7 @@ namespace UniversalKbmBridge.Core
             _keepAliveFlip = false;
             _lastKeepAliveGameTick = 0;
             _prevTouchCountForKeepAlive = 0;
+            _prevGamepadConnected = false;
             _activeKeepAliveKey = Keys.None;
         }
 
@@ -291,6 +293,24 @@ namespace UniversalKbmBridge.Core
 
                 // 1. Capture strictly unhooked raw hardware inputs
                 RawInputSnapshot snapshot = RawInputCollector.CaptureFrame();
+
+                // 1b. On physical controller connect/disconnect transition: immediately zero residual look deltas,
+                //     recenter virtual lock cursor, clear tracked touch fingers, and restore PC Keyboard input mode.
+                if (snapshot.GamePadConnected != _prevGamepadConnected)
+                {
+                    _prevGamepadConnected = snapshot.GamePadConnected;
+                    _pendingLookX = 0f;
+                    _pendingLookY = 0f;
+                    if (_lockLatched)
+                    {
+                        _virtualLockCursorX = _lockCenterX;
+                        _virtualLockCursorY = _lockCenterY;
+                        _virtualLockCursorInitialized = true;
+                    }
+                    InputRouter.OnGamepadConnectionChanged(snapshot.GamePadConnected);
+                    if (!snapshot.GamePadConnected)
+                        LauncherOverlaySuppressor.ForceKeyboardModeNow();
+                }
 
                 // 2. Route TouchPanel + GamePad into clean virtual KB/M state
                 var cfg = ModContent.GetInstance<BridgeConfig>();
@@ -512,7 +532,14 @@ namespace UniversalKbmBridge.Core
 
                 int backW = Main.instance?.GraphicsDevice?.PresentationParameters?.BackBufferWidth ?? Main.screenWidth;
                 int backH = Main.instance?.GraphicsDevice?.PresentationParameters?.BackBufferHeight ?? Main.screenHeight;
-                bool nearCenter = Math.Abs(x - backW / 2) <= 12 && Math.Abs(y - backH / 2) <= 12;
+                int vpW = Main.instance?.GraphicsDevice?.Viewport.Width ?? Main.screenWidth;
+                int vpH = Main.instance?.GraphicsDevice?.Viewport.Height ?? Main.screenHeight;
+
+                bool nearBack = Math.Abs(x - backW / 2) <= 28 && Math.Abs(y - backH / 2) <= 28;
+                bool nearScreen = Math.Abs(x - Main.screenWidth / 2) <= 28 && Math.Abs(y - Main.screenHeight / 2) <= 28;
+                bool nearVp = Math.Abs(x - vpW / 2) <= 28 && Math.Abs(y - vpH / 2) <= 28;
+                bool nearPrevLock = _lockLatched && Math.Abs(x - _lockCenterX) <= 64 && Math.Abs(y - _lockCenterY) <= 64;
+                bool nearCenter = nearBack || nearScreen || nearVp || nearPrevLock;
 
                 if (nearCenter && !RawInputCollector.IsUiOpen())
                 {
@@ -612,8 +639,10 @@ namespace UniversalKbmBridge.Core
 
                         int backW = Math.Max(64, Main.instance?.GraphicsDevice?.PresentationParameters?.BackBufferWidth ?? Main.screenWidth);
                         int backH = Math.Max(64, Main.instance?.GraphicsDevice?.PresentationParameters?.BackBufferHeight ?? Main.screenHeight);
-                        _virtualLockCursorX = Math.Clamp(_virtualLockCursorX + dx, 4, backW - 5);
-                        _virtualLockCursorY = Math.Clamp(_virtualLockCursorY + dy, 4, backH - 5);
+                        int maxW = Math.Max(backW, Main.screenWidth);
+                        int maxH = Math.Max(backH, Main.screenHeight);
+                        _virtualLockCursorX = Math.Clamp(_virtualLockCursorX + dx, 4, maxW - 5);
+                        _virtualLockCursorY = Math.Clamp(_virtualLockCursorY + dy, 4, maxH - 5);
                     }
 
                     // Block BOTH raw LeftButton and raw RightButton from mobile touch adapter in 3D lock mode
