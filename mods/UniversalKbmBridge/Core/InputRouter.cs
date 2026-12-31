@@ -275,6 +275,26 @@ namespace UniversalKbmBridge.Core
             _lastGamepadCursorTicks = 0;
         }
 
+        public static void OnGamepadConnectionChanged(bool connected)
+        {
+            _fingers.Clear();
+            _expiredIds.Clear();
+            RadialOpen = false;
+            RadialHoveredIndex = -1;
+            _radialFingerId = -1;
+            AutoMineLatched = false;
+            _dashFramesRemaining = 0;
+            _prevGpLB = false;
+            _prevGpRB = false;
+            _prevGpLT = false;
+            _prevGpRT = false;
+            _prevGpX = false;
+            _virtualCursorInit = false;
+            _lastGamepadCursorTicks = 0;
+            if (!connected)
+                QuickDockExpanded = false;
+        }
+
         public static void SetEditMode(bool enabled, BridgeConfig cfg)
         {
             CloseRenameModal();
@@ -2129,7 +2149,7 @@ namespace UniversalKbmBridge.Core
                     {
                         _lastResetConfirmTicks = 0;
                         ResetButtonPositions(cfg);
-                        Main.NewText("Universal KB/M Bridge: Layout reset to v0.8.2 defaults.", new Color(110, 231, 183));
+                        Main.NewText("Universal KB/M Bridge: Layout reset to v0.8.3 defaults.", new Color(110, 231, 183));
                     }
                     else
                     {
