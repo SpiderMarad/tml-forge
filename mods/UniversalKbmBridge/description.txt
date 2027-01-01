@@ -1,3 +1,3 @@
-Universal KB/M Bridge (v0.8.5)
+Universal KB/M Bridge (v0.8.6)
 Standalone touch, Android Gyro & physical GamePad bridge for PC keyboard/mouse-only mods on tML Pocket Launcher 0.2.1 & 0.2.2+.
-v0.8.5 adds PC Inventory touch helpers (SHIFT/ALT modifier toggles + Chest LOOT/DEP/STACK quick actions) and Fullscreen Map +/- zoom pills beside CLOSE, ensures KBM -> HIDE stays ON by default unless explicitly clicked OFF, and adds live SENS panel, Mod Config, and /kbm toggles for LMB Upward-Swipe Auto-Attack and LMB Left/Right Swipe Item Switch.
+v0.8.6 fixes the ghost vanilla hotbar hitbox bug at the top-left corner so tapping the original hotbar location never switches items after you move the hotbar to a different position in Pocket Launcher's layout editor.
