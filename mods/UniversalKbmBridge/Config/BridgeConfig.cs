@@ -35,16 +35,19 @@ namespace UniversalKbmBridge.Config
 
         // --- Core Bridge & Standalone Auto-Hide ---
         [DefaultValue(true)]
-        public bool EnableBridge;
+        public bool EnableBridge = true;
 
         [DefaultValue(true)]
-        public bool AutoHideLauncherOverlay;
+        public bool AutoHideLauncherOverlay = true;
 
         [DefaultValue(true)]
-        public bool LockPcHudOnTouch;
+        public bool LockPcHudOnTouch = true;
 
         [DefaultValue(false)]
-        public bool AutoHideOnlyInLockMode;
+        public bool UserDisabledAutoHide = false;
+
+        [DefaultValue(false)]
+        public bool AutoHideOnlyInLockMode = false;
 
         [DefaultValue(true)]
         public bool AutoHideBridgeWhenLauncherVisible;
@@ -315,10 +318,16 @@ namespace UniversalKbmBridge.Config
         public bool ShowItemStackCounts;
 
         [DefaultValue(true)]
-        public bool EnableLmbAutoMineLock;
+        public bool EnableLmbAutoMineLock = true;
 
         [DefaultValue(true)]
-        public bool EnableLmbSwipeHotbar;
+        public bool EnableLmbSwipeHotbar = true;
+
+        [DefaultValue(true)]
+        public bool EnableInventoryHelpers = true;
+
+        [DefaultValue(true)]
+        public bool EnableMapZoomHelpers = true;
 
         [DefaultValue(false)]
         public bool EnableIdleAutoFade;
@@ -455,6 +464,14 @@ namespace UniversalKbmBridge.Config
 
         public void EnsureCustomButtonsSeeded()
         {
+            // Keep KBM -> HIDE locked ON by default unless the user explicitly clicked HIDE to turn it OFF
+            if (!UserDisabledAutoHide)
+            {
+                AutoHideLauncherOverlay = true;
+                LockPcHudOnTouch = true;
+                AutoHideOnlyInLockMode = false;
+            }
+
             if (CustomButtons == null)
                 CustomButtons = new List<CustomTouchButton>();
 
@@ -525,6 +542,14 @@ namespace UniversalKbmBridge.Config
 
         public override void OnChanged()
         {
+            if (!AutoHideLauncherOverlay && !LockPcHudOnTouch)
+                UserDisabledAutoHide = true;
+            else if (AutoHideLauncherOverlay || LockPcHudOnTouch)
+                UserDisabledAutoHide = false;
+
+            if (!EnableLmbAutoMineLock)
+                InputRouter.AutoMineLatched = false;
+
             EnsureCustomButtonsSeeded();
             LiveInputHud.Visible = ShowLiveHud;
             ProfileManager.Refresh(this);
