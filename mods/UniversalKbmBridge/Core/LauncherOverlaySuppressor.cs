@@ -37,6 +37,8 @@ namespace UniversalKbmBridge.Core
         private static bool _lockPcHudNow;
         private static bool _forceKbmNow;
         private static bool _allowLauncherHotbarNow;
+        private static bool _mobileHotbarLayerActive;
+        private static bool _vanillaHotbarLayerActive = true;
 
         // Cached reflection handles for Pocket Launcher MobileJoystickLayout.CreateHotbarLayout / GetSlot
         private static MethodInfo _mjlCreateHotbarMethod;
@@ -84,6 +86,10 @@ namespace UniversalKbmBridge.Core
         public static bool IsTouchPanelHooked => _touchPanelHooked;
         public static bool IsDirectLauncherKbmHooked => _directLauncherKbmHooked;
         public static bool CanShowNativeKeyboard => _mtisShowKeyboardMethod != null;
+        public static bool IsLauncherHotbarControlling =>
+            _mobileHotbarLayerActive
+            || (_allowLauncherHotbarNow && _mjlCreateHotbarMethod != null && _mhlGetSlotMethod != null && _mjcInstanceProp != null);
+        public static bool IsVanillaHotbarVisible => _vanillaHotbarLayerActive && !_mobileHotbarLayerActive;
         public static int HookedDrawCount => _hookedDrawMethods;
         public static int SuppressedLayerCount => _suppressedLayersCount;
         public static IReadOnlyList<string> LauncherAssemblies => _launcherAssemblies;
@@ -270,6 +276,8 @@ namespace UniversalKbmBridge.Core
             _mjlCreateHotbarMethod = null;
             _mhlGetSlotMethod = null;
             _allowLauncherHotbarNow = false;
+            _mobileHotbarLayerActive = false;
+            _vanillaHotbarLayerActive = true;
 
             CachePlayerInputModeSetter();
 
@@ -299,11 +307,11 @@ namespace UniversalKbmBridge.Core
                     }
                 }
 
-                logger?.Info($"UniversalKbmBridge v0.8.5: LauncherOverlaySuppressor DirectML={_directLauncherKbmHooked}, TouchPanelHook={_touchPanelHooked}, scanned {_launcherAssemblies.Count} launcher asm(s), hooked {_hookedTargets.Count} target(s).");
+                logger?.Info($"UniversalKbmBridge v0.8.6: LauncherOverlaySuppressor DirectML={_directLauncherKbmHooked}, TouchPanelHook={_touchPanelHooked}, scanned {_launcherAssemblies.Count} launcher asm(s), hooked {_hookedTargets.Count} target(s).");
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.8.5: LauncherOverlaySuppressor load warning: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.8.6: LauncherOverlaySuppressor load warning: {ex.Message}");
             }
         }
 
@@ -316,6 +324,8 @@ namespace UniversalKbmBridge.Core
             _forceKbmNow = false;
             _initialized = false;
             _suppressedLayersCount = 0;
+            _mobileHotbarLayerActive = false;
+            _vanillaHotbarLayerActive = true;
             _matchedLayers.Clear();
             _allNonVanillaLayers.Clear();
         }
@@ -340,7 +350,7 @@ namespace UniversalKbmBridge.Core
             bool hasGamepad = snap != null && snap.GamePadConnected;
             bool gamepadSuppress = hasGamepad && cfg.AutoHideTouchOnGamepad;
 
-            // CRITICAL FIX (v0.8.5): Keep Pocket Launcher overlay suppression LOCKED ON while a physical controller
+            // CRITICAL FIX (v0.8.6): Keep Pocket Launcher overlay suppression LOCKED ON while a physical controller
             // is connected so virtual KB/M look/keys never cause Pocket Launcher to glitch/flash its touch HUD back on screen!
             bool wantLockPcHud = inWorldNotMenu && (cfg.LockPcHudOnTouch || gamepadSuppress) && modeAllowed;
             bool wantSuppress = inWorldNotMenu && (cfg.AutoHideLauncherOverlay || cfg.LockPcHudOnTouch || gamepadSuppress) && modeAllowed;
@@ -388,6 +398,10 @@ namespace UniversalKbmBridge.Core
             if (layers == null)
                 return;
 
+            bool sawVanillaHotbar = false;
+            bool vanillaHotbarActive = false;
+            bool mobileHotbarActive = false;
+
             for (int i = 0; i < layers.Count; i++)
             {
                 GameInterfaceLayer layer = layers[i];
@@ -395,6 +409,13 @@ namespace UniversalKbmBridge.Core
                     continue;
 
                 string name = layer.Name;
+                if (name.Equals("Vanilla: Hotbar", StringComparison.OrdinalIgnoreCase))
+                {
+                    sawVanillaHotbar = true;
+                    vanillaHotbarActive = layer.Active;
+                    continue;
+                }
+
                 if (name.StartsWith("Vanilla:", StringComparison.OrdinalIgnoreCase)
                     || name.StartsWith("UniversalKbmBridge:", StringComparison.OrdinalIgnoreCase))
                     continue;
@@ -410,12 +431,18 @@ namespace UniversalKbmBridge.Core
                         _suppressedLayersCount++;
                     }
                 }
+
+                if (name.Contains("Mobile Hotbar", StringComparison.OrdinalIgnoreCase) && layer.Active)
+                    mobileHotbarActive = true;
             }
+
+            _mobileHotbarLayerActive = mobileHotbarActive;
+            _vanillaHotbarLayerActive = sawVanillaHotbar ? vanillaHotbarActive : !mobileHotbarActive;
         }
 
         public static void PrintProbeReport(bool verbose = false)
         {
-            Main.NewText($"[KBM Probe v0.8.5] Suppress={StatusSummary} | NativeKB={(CanShowNativeKeyboard ? "OK" : "n/a")}", new Color(56, 189, 248));
+            Main.NewText($"[KBM Probe v0.8.6] Suppress={StatusSummary} | NativeKB={(CanShowNativeKeyboard ? "OK" : "n/a")}", new Color(56, 189, 248));
             Main.NewText($"  Launcher Asms ({_launcherAssemblies.Count}): {(_launcherAssemblies.Count > 0 ? string.Join(", ", _launcherAssemblies) : "none matched")}", new Color(203, 213, 225));
             Main.NewText($"  Matched Layers ({_matchedLayers.Count}): {(_matchedLayers.Count > 0 ? string.Join(", ", _matchedLayers) : "none")}", new Color(110, 231, 183));
             Main.NewText($"  Hooked Targets ({_hookedTargets.Count}): {(_hookedTargets.Count > 0 ? string.Join(", ", _hookedTargets) : "none")}", new Color(250, 204, 21));
@@ -912,7 +939,7 @@ namespace UniversalKbmBridge.Core
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.8.5: MobileLauncher.Gameplay targeted hook warning: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.8.6: MobileLauncher.Gameplay targeted hook warning: {ex.Message}");
             }
         }
 
@@ -1038,7 +1065,7 @@ namespace UniversalKbmBridge.Core
             }
             catch (Exception ex)
             {
-                logger?.Warn($"UniversalKbmBridge v0.8.5: TouchPanel.GetState hook skipped: {ex.Message}");
+                logger?.Warn($"UniversalKbmBridge v0.8.6: TouchPanel.GetState hook skipped: {ex.Message}");
                 return false;
             }
         }
