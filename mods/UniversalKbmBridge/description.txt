@@ -1,3 +1,3 @@
-Universal KB/M Bridge (v0.8.4)
+Universal KB/M Bridge (v0.8.5)
 Standalone touch, Android Gyro & physical GamePad bridge for PC keyboard/mouse-only mods on tML Pocket Launcher 0.2.1 & 0.2.2+.
-v0.8.4 adds a theme-matched CLOSE MAP button in the top-left corner whenever the fullscreen map is open (works on both vanilla Terraria and TerraVoxel's 3D map, blocks click-through onto the map, and closes cleanly with zero accidental re-open).
+v0.8.5 adds PC Inventory touch helpers (SHIFT/ALT modifier toggles + Chest LOOT/DEP/STACK quick actions) and Fullscreen Map +/- zoom pills beside CLOSE, ensures KBM -> HIDE stays ON by default unless explicitly clicked OFF, and adds live SENS panel, Mod Config, and /kbm toggles for LMB Upward-Swipe Auto-Attack and LMB Left/Right Swipe Item Switch.
