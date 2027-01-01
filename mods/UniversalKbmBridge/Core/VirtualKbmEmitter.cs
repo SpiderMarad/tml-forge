@@ -202,11 +202,11 @@ namespace UniversalKbmBridge.Core
                     MonoModHooks.Add(kbGetState1, new Func<Func<PlayerIndex, KeyboardState>, PlayerIndex, KeyboardState>(Hook_KeyboardGetState1));
 
                 _hooksRegistered = true;
-                logger?.Info("UniversalKbmBridge v0.8.4: Registered latched Mouse & Keyboard virtual emitter hooks.");
+                logger?.Info("UniversalKbmBridge v0.8.5: Registered latched Mouse & Keyboard virtual emitter hooks.");
             }
             catch (Exception ex)
             {
-                logger?.Error($"UniversalKbmBridge v0.8.4: Failed to register emitter hooks: {ex}");
+                logger?.Error($"UniversalKbmBridge v0.8.5: Failed to register emitter hooks: {ex}");
             }
         }
 
@@ -843,10 +843,10 @@ namespace UniversalKbmBridge.Core
                         raw.XButton2);
                 }
 
-                // In MenuUi or 2D Passthrough mode: suppress accidental raw mouse click when touching INV, Settings, KB, joystick, or buttons
-                if ((_state.Mode == BridgeMode.MenuUi && (_state.BtnInvActive || _state.BtnSettingsActive || _state.BtnKeyboardActive || _state.BtnMapCloseActive))
+                // In MenuUi or 2D Passthrough mode: suppress accidental raw mouse click when touching INV, Settings, KB, Map/Inv helpers, joystick, or buttons
+                if ((_state.Mode == BridgeMode.MenuUi && (_state.BtnInvActive || _state.BtnSettingsActive || _state.BtnKeyboardActive || _state.BtnMapCloseActive || _state.BtnMapZoomActive || _state.BtnInvHelperActive))
                     || (_state.Mode == BridgeMode.Passthrough
-                        && (_state.JoystickActive || _state.BtnInvActive || _state.BtnSettingsActive || _state.BtnKeyboardActive || _state.BtnMapCloseActive || _state.ActiveCustomButtonIndices.Count > 0)
+                        && (_state.JoystickActive || _state.BtnInvActive || _state.BtnSettingsActive || _state.BtnKeyboardActive || _state.BtnMapCloseActive || _state.BtnMapZoomActive || _state.BtnInvHelperActive || _state.ActiveCustomButtonIndices.Count > 0)
                         && !_state.MouseLeft))
                 {
                     return new MouseState(
@@ -856,6 +856,20 @@ namespace UniversalKbmBridge.Core
                         ButtonState.Released,
                         _state.MouseMiddle ? ButtonState.Pressed : raw.MiddleButton,
                         _state.MouseRight ? ButtonState.Pressed : raw.RightButton,
+                        raw.XButton1,
+                        raw.XButton2);
+                }
+
+                // Always keep accumulated virtual scroll wheel offset consistent (prevents map zoom / wheel snap-back)
+                if (_virtualScrollOffset != 0)
+                {
+                    return new MouseState(
+                        raw.X,
+                        raw.Y,
+                        raw.ScrollWheelValue + _virtualScrollOffset,
+                        raw.LeftButton,
+                        raw.MiddleButton,
+                        raw.RightButton,
                         raw.XButton1,
                         raw.XButton2);
                 }
@@ -930,13 +944,14 @@ namespace UniversalKbmBridge.Core
 
                 bool injectGameplayKeys = !_state.EditModeFreeze && _state.Mode != BridgeMode.MenuUi;
                 bool injectUiPulse = !_state.EditModeFreeze && _state.UiPulseKey != Keys.None;
+                bool injectInvMods = !_state.EditModeFreeze && Main.playerInventory && (_state.InvShiftHeld || _state.InvAltHeld);
 
                 bool needGameplay = injectGameplayKeys && (
                     _state.KeyW || _state.KeyA || _state.KeyS || _state.KeyD
                     || _state.KeySpace || _state.KeyCrouch || _state.KeyInteract
                     || _state.ExtraKeys.Count > 0);
 
-                if (!needGameplay && !injectKeepAlive && !injectUiPulse)
+                if (!needGameplay && !injectKeepAlive && !injectUiPulse && !injectInvMods)
                     return raw;
 
                 var keys = new List<Keys>(raw.GetPressedKeys());
@@ -971,6 +986,12 @@ namespace UniversalKbmBridge.Core
 
                     for (int i = 0; i < _state.ExtraKeys.Count; i++)
                         AddKey(true, _state.ExtraKeys[i]);
+                }
+
+                if (injectInvMods)
+                {
+                    AddKey(_state.InvShiftHeld, Keys.LeftShift);
+                    AddKey(_state.InvAltHeld, Keys.LeftAlt);
                 }
 
                 if (injectUiPulse)
