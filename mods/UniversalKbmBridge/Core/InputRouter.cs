@@ -77,6 +77,10 @@ namespace UniversalKbmBridge.Core
 
         // Toggle latch states (flipped on button-down edge, cleared on Reset)
         public static bool CrouchToggleLatched;
+        public static bool InvShiftLatched;
+        public static bool InvAltLatched;
+        public static int ActiveInvHelperIndex = -1;
+        public static int ActiveMapZoomDir; // -1 = Zoom Out, +1 = Zoom In, 0 = Idle
         private static readonly HashSet<int> _toggledCustomIndices = new HashSet<int>();
 
         private static int _draggingTarget = -1;
@@ -101,6 +105,14 @@ namespace UniversalKbmBridge.Core
         private static bool _mapCloseVerifyPending;
         private static int _mapCloseKeyPulseFrames;
         private static bool _prevMapCloseMouseLeft;
+        private static long _lastMapZoomTicks;
+        private static long _lastInvHelperTapTicks;
+        private static bool _prevInvHelperMouseLeft;
+        private static bool _chestUiProbed;
+        private static MethodInfo _chestLootAllMethod;
+        private static MethodInfo _chestDepositAllMethod;
+        private static MethodInfo _chestQuickStackMethod;
+        private static MethodInfo _transferContextFromUnknown;
         private static long _lastEditUiTapTicks;
         private static int _pendingCustomWheelSteps;
         private static int _hotbarPulseSlot = -1;
@@ -250,6 +262,10 @@ namespace UniversalKbmBridge.Core
             RenameDraft = "";
             RenameNotice = "";
             CrouchToggleLatched = false;
+            InvShiftLatched = false;
+            InvAltLatched = false;
+            ActiveInvHelperIndex = -1;
+            ActiveMapZoomDir = 0;
             _toggledCustomIndices.Clear();
             ActiveSnapGuideX = -1f;
             ActiveSnapGuideY = -1f;
@@ -271,6 +287,9 @@ namespace UniversalKbmBridge.Core
             _mapCloseVerifyPending = false;
             _mapCloseKeyPulseFrames = 0;
             _prevMapCloseMouseLeft = false;
+            _lastMapZoomTicks = 0;
+            _lastInvHelperTapTicks = 0;
+            _prevInvHelperMouseLeft = false;
             _lastEditUiTapTicks = 0;
             _pendingCustomWheelSteps = 0;
             _hotbarPulseSlot = -1;
@@ -633,7 +652,16 @@ namespace UniversalKbmBridge.Core
                 }
             }
 
-            // Clear gameplay touch tracking when menus open, while keeping Map Close & INV / Settings / KB tappable
+            if (!Main.playerInventory)
+            {
+                InvShiftLatched = false;
+                InvAltLatched = false;
+                ActiveInvHelperIndex = -1;
+            }
+            if (!RawInputCollector.IsFullscreenMapOpen())
+                ActiveMapZoomDir = 0;
+
+            // Clear gameplay touch tracking when menus open, while keeping Map Close/Zoom & Inventory/Chest helpers tappable
             if (output.Mode == BridgeMode.MenuUi)
             {
                 _fingers.Clear();
@@ -646,6 +674,11 @@ namespace UniversalKbmBridge.Core
                 if (!Main.gameMenu && !Main.ingameOptionsWindow && cfg.EnableTouchBridge)
                 {
                     RouteUiUtilityButtons(snap, cfg, output, now);
+                }
+                if (Main.playerInventory && cfg.EnableInventoryHelpers)
+                {
+                    output.InvShiftHeld = InvShiftLatched;
+                    output.InvAltHeld = InvAltLatched;
                 }
             }
             else if (cfg.EnableTouchBridge && snap.TouchApiAvailable)
@@ -1254,14 +1287,20 @@ namespace UniversalKbmBridge.Core
 
         private static void RouteUiUtilityButtons(RawInputSnapshot snap, BridgeConfig cfg, VirtualKbmState output, long now)
         {
-            // 1. Fullscreen Map Close Button (works for both Vanilla Terraria & TerraVoxel 3D Map)
+            ActiveInvHelperIndex = -1;
+            ActiveMapZoomDir = 0;
+
+            // 1. Fullscreen Map Helpers: [X CLOSE] and [-]/[+] Zoom (works on Vanilla Terraria & TerraVoxel 3D Map)
             if (RawInputCollector.IsFullscreenMapOpen())
             {
-                NormRect r = EditStudioLayout.GetMapCloseButtonRect();
-                var hitRect = new NormRect(Math.Max(0f, r.X - 0.014f), Math.Max(0f, r.Y - 0.014f), r.W + 0.028f, r.H + 0.028f);
+                static NormRect Pad(NormRect r, float p) => new NormRect(Math.Max(0f, r.X - p), Math.Max(0f, r.Y - p), r.W + p * 2f, r.H + p * 2f);
+                NormRect closeHit = Pad(EditStudioLayout.GetMapCloseButtonRect(), 0.012f);
+                NormRect zoomOutHit = Pad(EditStudioLayout.GetMapZoomOutRect(), 0.008f);
+                NormRect zoomInHit = Pad(EditStudioLayout.GetMapZoomInRect(), 0.008f);
 
-                bool hitTouch = false;
-                bool pressedEdge = false;
+                bool hitClose = false, pressClose = false;
+                bool hitZoomOut = false, pressZoomOut = false;
+                bool hitZoomIn = false, pressZoomIn = false;
 
                 if (snap.TouchApiAvailable && snap.Touches.Count > 0)
                 {
@@ -1270,11 +1309,22 @@ namespace UniversalKbmBridge.Core
                         TouchFinger tf = snap.Touches[i];
                         if (tf.IsReleased)
                             continue;
-                        if (hitRect.Contains(tf.NormX, tf.NormY))
+                        if (closeHit.Contains(tf.NormX, tf.NormY))
                         {
-                            hitTouch = true;
-                            if (tf.IsPressed)
-                                pressedEdge = true;
+                            hitClose = true;
+                            if (tf.IsPressed) pressClose = true;
+                            break;
+                        }
+                        if (cfg.EnableMapZoomHelpers && zoomOutHit.Contains(tf.NormX, tf.NormY))
+                        {
+                            hitZoomOut = true;
+                            if (tf.IsPressed) pressZoomOut = true;
+                            break;
+                        }
+                        if (cfg.EnableMapZoomHelpers && zoomInHit.Contains(tf.NormX, tf.NormY))
+                        {
+                            hitZoomIn = true;
+                            if (tf.IsPressed) pressZoomIn = true;
                             break;
                         }
                     }
@@ -1283,21 +1333,46 @@ namespace UniversalKbmBridge.Core
                 {
                     float mnx = snap.MouseX / (float)snap.BackBufferW;
                     float mny = snap.MouseY / (float)snap.BackBufferH;
-                    if (hitRect.Contains(mnx, mny))
+                    if (closeHit.Contains(mnx, mny))
                     {
-                        hitTouch = true;
-                        if (!_prevMapCloseMouseLeft)
-                            pressedEdge = true;
+                        hitClose = true;
+                        if (!_prevMapCloseMouseLeft) pressClose = true;
+                    }
+                    else if (cfg.EnableMapZoomHelpers && zoomOutHit.Contains(mnx, mny))
+                    {
+                        hitZoomOut = true;
+                        if (!_prevMapCloseMouseLeft) pressZoomOut = true;
+                    }
+                    else if (cfg.EnableMapZoomHelpers && zoomInHit.Contains(mnx, mny))
+                    {
+                        hitZoomIn = true;
+                        if (!_prevMapCloseMouseLeft) pressZoomIn = true;
                     }
                 }
 
                 _prevMapCloseMouseLeft = snap.MouseLeft;
 
-                if (hitTouch)
+                if (hitClose)
                 {
                     output.BtnMapCloseActive = true;
-                    if (pressedEdge)
+                    if (pressClose)
                         TriggerMapClose(now);
+                    return;
+                }
+
+                if (hitZoomOut || hitZoomIn)
+                {
+                    output.BtnMapZoomActive = true;
+                    ActiveMapZoomDir = hitZoomIn ? +1 : -1;
+                    bool pressedEdge = hitZoomIn ? pressZoomIn : pressZoomOut;
+                    double sinceZoomMs = _lastMapZoomTicks > 0
+                        ? (now - _lastMapZoomTicks) * 1000.0 / Stopwatch.Frequency
+                        : 999.0;
+                    if (pressedEdge || sinceZoomMs >= 85.0)
+                    {
+                        _lastMapZoomTicks = now;
+                        ApplyFullscreenMapZoom(hitZoomIn, output);
+                    }
                     return;
                 }
             }
@@ -1306,12 +1381,76 @@ namespace UniversalKbmBridge.Core
                 _prevMapCloseMouseLeft = false;
             }
 
-            if (Main.inFancyUI || !snap.TouchApiAvailable || cfg.CustomButtons == null || cfg.CustomButtons.Count == 0)
+            if (Main.inFancyUI)
+                return;
+
+            bool inInventory = Main.playerInventory;
+            bool inTextUi = Main.drawingPlayerChat || Main.editSign || Main.editChest;
+
+            // 2. PC Inventory & Chest Touch Helper Bar (SHIFT / ALT + LOOT / DEP / STACK when chest open)
+            if (inInventory && cfg.EnableInventoryHelpers)
+            {
+                bool chestOpen = Main.LocalPlayer != null && Main.LocalPlayer.chest != -1;
+                int helperCount = chestOpen ? 5 : 2;
+                int hitIdx = -1;
+                bool pressedEdge = false;
+
+                if (snap.TouchApiAvailable && snap.Touches.Count > 0)
+                {
+                    for (int i = 0; i < snap.Touches.Count && hitIdx < 0; i++)
+                    {
+                        TouchFinger tf = snap.Touches[i];
+                        if (tf.IsReleased)
+                            continue;
+                        for (int h = 0; h < helperCount; h++)
+                        {
+                            NormRect hr = EditStudioLayout.GetInvHelperPillRect(h, chestOpen);
+                            var pad = new NormRect(Math.Max(0f, hr.X - 0.005f), Math.Max(0f, hr.Y - 0.010f), hr.W + 0.010f, hr.H + 0.020f);
+                            if (pad.Contains(tf.NormX, tf.NormY))
+                            {
+                                hitIdx = h;
+                                if (tf.IsPressed) pressedEdge = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                else if (snap.MouseLeft && snap.BackBufferW > 0 && snap.BackBufferH > 0)
+                {
+                    float mnx = snap.MouseX / (float)snap.BackBufferW;
+                    float mny = snap.MouseY / (float)snap.BackBufferH;
+                    for (int h = 0; h < helperCount; h++)
+                    {
+                        NormRect hr = EditStudioLayout.GetInvHelperPillRect(h, chestOpen);
+                        if (hr.Contains(mnx, mny))
+                        {
+                            hitIdx = h;
+                            if (!_prevInvHelperMouseLeft) pressedEdge = true;
+                            break;
+                        }
+                    }
+                }
+
+                _prevInvHelperMouseLeft = snap.MouseLeft;
+
+                if (hitIdx >= 0)
+                {
+                    output.BtnInvHelperActive = true;
+                    ActiveInvHelperIndex = hitIdx;
+                    if (pressedEdge)
+                        TriggerInvHelperAction(hitIdx, now);
+                    return;
+                }
+            }
+            else
+            {
+                _prevInvHelperMouseLeft = false;
+            }
+
+            if (!snap.TouchApiAvailable || cfg.CustomButtons == null || cfg.CustomButtons.Count == 0)
                 return;
 
             float aspect = snap.BackBufferW / (float)Math.Max(1, snap.BackBufferH);
-            bool inInventory = Main.playerInventory;
-            bool inTextUi = Main.drawingPlayerChat || Main.editSign || Main.editChest;
             if (!inInventory && !inTextUi)
                 return;
 
@@ -1407,6 +1546,127 @@ namespace UniversalKbmBridge.Core
             }
         }
 
+        private static void ApplyFullscreenMapZoom(bool zoomIn, VirtualKbmState output)
+        {
+            // Adjust vanilla fullscreen map scale smoothly AND emit scroll delta for TerraVoxel 3D map
+            if (Main.mapFullscreen)
+            {
+                float cur = Main.mapFullscreenScale > 0.1f ? Main.mapFullscreenScale : 2.5f;
+                Main.mapFullscreenScale = Math.Clamp(cur * (zoomIn ? 1.18f : 0.85f), 1.0f, 16.0f);
+            }
+            output.ScrollDeltaStep += zoomIn ? +1 : -1;
+        }
+
+        private static void TriggerInvHelperAction(int helperIndex, long now)
+        {
+            if (_lastInvHelperTapTicks > 0 && ((now - _lastInvHelperTapTicks) * 1000.0 / Stopwatch.Frequency) < 180.0)
+                return;
+
+            _lastInvHelperTapTicks = now;
+
+            switch (helperIndex)
+            {
+                case 0: // SHIFT (Quick Move / Quick Stack / Quick Trash)
+                    InvShiftLatched = !InvShiftLatched;
+                    if (InvShiftLatched) InvAltLatched = false;
+                    break;
+                case 1: // ALT (Favorite Item)
+                    InvAltLatched = !InvAltLatched;
+                    if (InvAltLatched) InvShiftLatched = false;
+                    break;
+                case 2: // LOOT ALL
+                    InvokeChestUiAction(0);
+                    break;
+                case 3: // DEPOSIT ALL
+                    InvokeChestUiAction(1);
+                    break;
+                case 4: // QUICK STACK
+                    InvokeChestUiAction(2);
+                    break;
+            }
+        }
+
+        private static void InvokeChestUiAction(int actionId)
+        {
+            if (Main.LocalPlayer == null || Main.LocalPlayer.chest == -1)
+                return;
+
+            if (!_chestUiProbed)
+            {
+                _chestUiProbed = true;
+                try
+                {
+                    Assembly terrAsm = typeof(Main).Assembly;
+                    Type chestUi = terrAsm.GetType("Terraria.UI.ChestUI");
+                    Type ctcType = terrAsm.GetType("Terraria.DataStructures.ContainerTransferContext");
+                    const BindingFlags st = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+                    if (chestUi != null)
+                    {
+                        _chestLootAllMethod = chestUi.GetMethod("LootAll", st);
+                        _chestDepositAllMethod = chestUi.GetMethod("DepositAll", st);
+                        _chestQuickStackMethod = chestUi.GetMethod("QuickStack", st);
+                    }
+                    if (ctcType != null)
+                    {
+                        _transferContextFromUnknown = ctcType.GetMethod("FromUnknown", st, null, new[] { typeof(Player) }, null);
+                    }
+                }
+                catch
+                {
+                    // Safe fallback if ChestUI metadata differs
+                }
+            }
+
+            MethodInfo target = actionId switch
+            {
+                0 => _chestLootAllMethod,
+                1 => _chestDepositAllMethod,
+                2 => _chestQuickStackMethod,
+                _ => null
+            };
+            if (target == null)
+                return;
+
+            try
+            {
+                ParameterInfo[] ps = target.GetParameters();
+                if (ps.Length == 0)
+                {
+                    target.Invoke(null, null);
+                    return;
+                }
+
+                object[] args = new object[ps.Length];
+                for (int i = 0; i < ps.Length; i++)
+                {
+                    Type pt = ps[i].ParameterType;
+                    if (pt.Name == "ContainerTransferContext")
+                    {
+                        args[i] = _transferContextFromUnknown != null
+                            ? _transferContextFromUnknown.Invoke(null, new object[] { Main.LocalPlayer })
+                            : Activator.CreateInstance(pt);
+                    }
+                    else if (ps[i].HasDefaultValue)
+                    {
+                        args[i] = ps[i].DefaultValue;
+                    }
+                    else if (pt == typeof(bool))
+                    {
+                        args[i] = false;
+                    }
+                    else
+                    {
+                        args[i] = pt.IsValueType ? Activator.CreateInstance(pt) : null;
+                    }
+                }
+                target.Invoke(null, args);
+            }
+            catch
+            {
+                // Keep inventory UI safe on unexpected chest state
+            }
+        }
+
         private static void TriggerInventoryToggle(long now)
         {
             if (_lastInvTapTicks > 0 && ((now - _lastInvTapTicks) * 1000.0 / Stopwatch.Frequency) < 220.0)
@@ -1492,6 +1752,7 @@ namespace UniversalKbmBridge.Core
             if (MathF.Abs(nx - (x0 + step * 4f)) <= 0.027f)
             {
                 bool nextHide = !(cfg.AutoHideLauncherOverlay || cfg.LockPcHudOnTouch);
+                cfg.UserDisabledAutoHide = !nextHide;
                 cfg.AutoHideLauncherOverlay = nextHide;
                 cfg.LockPcHudOnTouch = nextHide;
                 if (nextHide)
@@ -1616,7 +1877,25 @@ namespace UniversalKbmBridge.Core
                 return true;
             }
 
-            // Row 5: 1-tap Visual Style Switcher (Fargo -> Calamity -> Default SVG -> Classic PE -> Glass)
+            // Row 5: LMB Gestures -> AUTO-ATK (upward swipe) | SWP-ITEM (left/right swipe)
+            if (EditStudioLayout.GetSensLmbGestureRect(panel, 0).Contains(nx, ny))
+            {
+                cfg.EnableLmbAutoMineLock = !cfg.EnableLmbAutoMineLock;
+                if (!cfg.EnableLmbAutoMineLock)
+                    AutoMineLatched = false;
+                TrySaveConfig(cfg);
+                Main.NewText($"LMB Upward-Swipe Auto-Attack: {(cfg.EnableLmbAutoMineLock ? "ON" : "OFF")}", new Color(250, 204, 21));
+                return true;
+            }
+            if (EditStudioLayout.GetSensLmbGestureRect(panel, 1).Contains(nx, ny))
+            {
+                cfg.EnableLmbSwipeHotbar = !cfg.EnableLmbSwipeHotbar;
+                TrySaveConfig(cfg);
+                Main.NewText($"LMB Left/Right Swipe Item Switch: {(cfg.EnableLmbSwipeHotbar ? "ON" : "OFF")}", new Color(56, 189, 248));
+                return true;
+            }
+
+            // Row 6: 1-tap Visual Style Switcher (Fargo -> Calamity -> Default SVG -> Classic PE -> Glass)
             if (EditStudioLayout.GetSensStyleRect(panel).Contains(nx, ny))
             {
                 CycleVisualStyle(cfg);
@@ -2266,7 +2545,7 @@ namespace UniversalKbmBridge.Core
                     {
                         _lastResetConfirmTicks = 0;
                         ResetButtonPositions(cfg);
-                        Main.NewText("Universal KB/M Bridge: Layout reset to v0.8.4 defaults.", new Color(110, 231, 183));
+                        Main.NewText("Universal KB/M Bridge: Layout reset to v0.8.5 defaults.", new Color(110, 231, 183));
                     }
                     else
                     {
