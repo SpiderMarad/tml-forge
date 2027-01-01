@@ -108,8 +108,62 @@ namespace UniversalKbmBridge.UI
                 0.92f,
                 0.78f);
 
+            if (cfg.EnableMapZoomHelpers)
+            {
+                Rectangle zoomOutR = EditStudioLayout.GetMapZoomOutRect().ToScreenRect(Main.screenWidth, Main.screenHeight);
+                Rectangle zoomInR = EditStudioLayout.GetMapZoomInRect().ToScreenRect(Main.screenWidth, Main.screenHeight);
+                if (zoomOutR.Width < 46) zoomOutR.Width = 46;
+                if (zoomOutR.Height < 42) zoomOutR.Height = 42;
+                if (zoomInR.Width < 46) zoomInR.Width = 46;
+                if (zoomInR.Height < 42) zoomInR.Height = 42;
+                if (zoomOutR.X < rect.Right + 8) zoomOutR.X = rect.Right + 8;
+                if (zoomInR.X < zoomOutR.Right + 6) zoomInR.X = zoomOutR.Right + 6;
+
+                LauncherSkinLoader.DrawStyledPill(
+                    sb, pixel, font, cfg.VisualStyle, zoomOutR, "-",
+                    InputRouter.ActiveMapZoomDir < 0, new Color(56, 189, 248), 0.90f, 0.95f);
+
+                LauncherSkinLoader.DrawStyledPill(
+                    sb, pixel, font, cfg.VisualStyle, zoomInR, "+",
+                    InputRouter.ActiveMapZoomDir > 0, new Color(52, 211, 153), 0.90f, 0.95f);
+            }
+
             if (markDrawnForCursorPass)
                 _mapCloseDrawnForCursorPass = true;
+        }
+
+        private static void DrawInventoryHelperBar(SpriteBatch sb, Texture2D pixel, DynamicSpriteFont font, BridgeConfig cfg)
+        {
+            if (cfg == null || !cfg.EnableInventoryHelpers || !Main.playerInventory)
+                return;
+
+            int sw = Main.screenWidth;
+            int sh = Main.screenHeight;
+            BridgeVisualStyle style = cfg.VisualStyle;
+            bool chestOpen = Main.LocalPlayer != null && Main.LocalPlayer.chest != -1;
+            int count = chestOpen ? 5 : 2;
+
+            Rectangle firstR = EditStudioLayout.GetInvHelperPillRect(0, chestOpen).ToScreenRect(sw, sh);
+            Rectangle lastR = EditStudioLayout.GetInvHelperPillRect(count - 1, chestOpen).ToScreenRect(sw, sh);
+            var trayRect = new Rectangle(firstR.X - 8, firstR.Y - 6, (lastR.Right - firstR.X) + 16, firstR.Height + 12);
+            Color dockAccent = LauncherSkinLoader.GetStylePrimaryAccent(style);
+            LauncherSkinLoader.DrawStyledPanel(sb, pixel, style, trayRect, new Color(7, 12, 24) * 0.80f, dockAccent * 0.58f, 12);
+
+            string[] labels = chestOpen
+                ? new[] { "SHIFT", "ALT", "LOOT", "DEP", "STACK" }
+                : new[] { "SHIFT", "ALT" };
+            Color[] accents = chestOpen
+                ? new[] { new Color(250, 204, 21), new Color(56, 189, 248), new Color(52, 211, 153), new Color(251, 146, 60), new Color(168, 85, 247) }
+                : new[] { new Color(250, 204, 21), new Color(56, 189, 248) };
+
+            for (int i = 0; i < count; i++)
+            {
+                Rectangle r = EditStudioLayout.GetInvHelperPillRect(i, chestOpen).ToScreenRect(sw, sh);
+                bool active = i == 0 ? InputRouter.InvShiftLatched
+                    : (i == 1 ? InputRouter.InvAltLatched : InputRouter.ActiveInvHelperIndex == i);
+                bool dot = i == 0 || i == 1;
+                LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, r, labels[i], active, accents[i], 0.92f, 0.72f, showStatusDot: dot);
+            }
         }
 
         public static bool Draw()
@@ -195,6 +249,9 @@ namespace UniversalKbmBridge.UI
                             }
                         }
                     }
+
+                    if (inInv && cfg.EnableInventoryHelpers)
+                        DrawInventoryHelperBar(sb, pixel, font, cfg);
                 }
                 return true;
             }
@@ -451,6 +508,12 @@ namespace UniversalKbmBridge.UI
 
             LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, EditStudioLayout.GetSensToggleRect(panelN, 2).ToScreenRect(sw, sh),
                 cfg.EnableGyroLook ? "GYRO" : "GYRO", cfg.EnableGyroLook, new Color(56, 189, 248), 0.92f, 0.66f, showStatusDot: true);
+
+            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, EditStudioLayout.GetSensLmbGestureRect(panelN, 0).ToScreenRect(sw, sh),
+                cfg.EnableLmbAutoMineLock ? "AUTO-ATK" : "NO AUTO", cfg.EnableLmbAutoMineLock, new Color(250, 204, 21), 0.92f, 0.64f, showStatusDot: true);
+
+            LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, EditStudioLayout.GetSensLmbGestureRect(panelN, 1).ToScreenRect(sw, sh),
+                cfg.EnableLmbSwipeHotbar ? "SWP-ITEM" : "NO SWP", cfg.EnableLmbSwipeHotbar, new Color(56, 189, 248), 0.92f, 0.64f, showStatusDot: true);
 
             LauncherSkinLoader.DrawStyledPill(sb, pixel, font, style, EditStudioLayout.GetSensStyleRect(panelN).ToScreenRect(sw, sh),
                 $"STYLE: {LauncherSkinLoader.GetStyleDisplayName(style)}", true, titleCol, 0.94f, 0.70f, showStatusDot: true);
