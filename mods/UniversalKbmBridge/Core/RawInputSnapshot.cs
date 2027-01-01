@@ -159,6 +159,10 @@ namespace UniversalKbmBridge.Core
         public bool BtnSettingsActive;
         public bool BtnKeyboardActive;
         public bool BtnMapCloseActive;
+        public bool BtnMapZoomActive;
+        public bool BtnInvHelperActive;
+        public bool InvShiftHeld;
+        public bool InvAltHeld;
         public Keys UiPulseKey = Keys.None;
         public bool BtnLeftActive;
         public bool BtnRightActive;
