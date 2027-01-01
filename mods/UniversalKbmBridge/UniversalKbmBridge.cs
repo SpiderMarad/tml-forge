@@ -116,7 +116,7 @@ namespace UniversalKbmBridge
         public override CommandType Type => CommandType.Chat;
         public override string Command => "kbm";
         public override string Usage => "/kbm [edit|add|rename|resize|bind|del|list|hud|hide|probe|reset]";
-        public override string Description => "Control Universal KB/M Bridge v0.8.4 (add/rename/resize/bind custom touch buttons, edit studio, auto-hide).";
+        public override string Description => "Control Universal KB/M Bridge v0.8.5 (add/rename/resize/bind custom touch buttons, edit studio, auto-hide).";
 
         public override void Action(CommandCaller caller, string input, string[] args)
         {
@@ -205,6 +205,7 @@ namespace UniversalKbmBridge
                         else
                             nextHide = !(cfg.AutoHideLauncherOverlay || cfg.LockPcHudOnTouch);
 
+                        cfg.UserDisabledAutoHide = !nextHide;
                         cfg.AutoHideLauncherOverlay = nextHide;
                         cfg.LockPcHudOnTouch = nextHide;
                         if (nextHide)
@@ -270,6 +271,52 @@ namespace UniversalKbmBridge
                         cfg.AutoHideTouchOnGamepad = cfg.ShowNeonGamepadIndicator;
                         InputRouter.SaveConfigNow(cfg);
                         Main.NewText($"Neon GamePad Indicator & Touch Auto-Hide: {(cfg.ShowNeonGamepadIndicator ? "ON" : "OFF")}", new Color(56, 232, 255));
+                    }
+                    break;
+
+                case "auto":
+                case "automine":
+                    if (cfg != null)
+                    {
+                        bool next = args.Length >= 2 && args[1].Equals("on", StringComparison.OrdinalIgnoreCase)
+                            ? true
+                            : (args.Length >= 2 && args[1].Equals("off", StringComparison.OrdinalIgnoreCase) ? false : !cfg.EnableLmbAutoMineLock);
+                        cfg.EnableLmbAutoMineLock = next;
+                        if (!next) InputRouter.AutoMineLatched = false;
+                        InputRouter.SaveConfigNow(cfg);
+                        Main.NewText($"LMB Upward-Swipe Auto-Attack: {(next ? "ON" : "OFF")}", new Color(250, 204, 21));
+                    }
+                    break;
+
+                case "swipe":
+                case "swipeslot":
+                    if (cfg != null)
+                    {
+                        bool next = args.Length >= 2 && args[1].Equals("on", StringComparison.OrdinalIgnoreCase)
+                            ? true
+                            : (args.Length >= 2 && args[1].Equals("off", StringComparison.OrdinalIgnoreCase) ? false : !cfg.EnableLmbSwipeHotbar);
+                        cfg.EnableLmbSwipeHotbar = next;
+                        InputRouter.SaveConfigNow(cfg);
+                        Main.NewText($"LMB Left/Right Swipe Item Switch: {(next ? "ON" : "OFF")}", new Color(56, 189, 248));
+                    }
+                    break;
+
+                case "invhelp":
+                case "invhelpers":
+                    if (cfg != null)
+                    {
+                        cfg.EnableInventoryHelpers = !cfg.EnableInventoryHelpers;
+                        InputRouter.SaveConfigNow(cfg);
+                        Main.NewText($"PC Inventory Touch Helpers (SHIFT/ALT/Chest): {(cfg.EnableInventoryHelpers ? "ON" : "OFF")}", new Color(110, 231, 183));
+                    }
+                    break;
+
+                case "mapzoom":
+                    if (cfg != null)
+                    {
+                        cfg.EnableMapZoomHelpers = !cfg.EnableMapZoomHelpers;
+                        InputRouter.SaveConfigNow(cfg);
+                        Main.NewText($"Fullscreen Map +/- Zoom Buttons: {(cfg.EnableMapZoomHelpers ? "ON" : "OFF")}", new Color(110, 231, 183));
                     }
                     break;
 
@@ -441,7 +488,7 @@ namespace UniversalKbmBridge
 
                 default:
                     int btnCount = cfg?.CustomButtons?.Count ?? 0;
-                    Main.NewText($"Universal KB/M Bridge v0.8.4 | Mode={VirtualKbmEmitter.State.Mode} | CustomBtns={btnCount} | Hide={LauncherOverlaySuppressor.StatusSummary}", new Color(56, 189, 248));
+                    Main.NewText($"Universal KB/M Bridge v0.8.5 | Mode={VirtualKbmEmitter.State.Mode} | CustomBtns={btnCount} | Hide={LauncherOverlaySuppressor.StatusSummary}", new Color(56, 189, 248));
                     Main.NewText("Commands: /kbm [edit|add <Name> <Key> [size] [toggle]|rename <#> <Name>|resize <#|lmb|stick> <0.5-2.2>|bind <#> <Key>|del <#>|list]", new Color(148, 163, 184));
                     break;
             }
