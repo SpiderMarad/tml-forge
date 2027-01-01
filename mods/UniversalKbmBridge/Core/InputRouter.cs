@@ -1199,9 +1199,14 @@ namespace UniversalKbmBridge.Core
             if (snap == null || snap.BackBufferW <= 0 || snap.BackBufferH <= 0)
                 return false;
 
-            // Check Pocket Launcher's active Mobile Hotbar (Vertical 2-col or Horizontal 1-row) FIRST!
-            if (LauncherOverlaySuppressor.TryHitTestLauncherHotbar(nx, ny, snap, out slot))
-                return true;
+            // 1. When Pocket Launcher's movable Mobile Hotbar is active, ONLY hit-test its real moved rectangles.
+            //    Never fall through to the hardcoded top-left vanilla hitbox when the user moved the hotbar!
+            if (LauncherOverlaySuppressor.IsLauncherHotbarControlling)
+                return LauncherOverlaySuppressor.TryHitTestLauncherHotbar(nx, ny, snap, out slot);
+
+            // 2. Vanilla top-left PC hotbar hit-test ONLY when Vanilla: Hotbar is actually visible
+            if (!LauncherOverlaySuppressor.IsVanillaHotbarVisible)
+                return false;
 
             float uiScale = Math.Max(0.5f, Main.UIScale);
             float uiX = (nx * snap.BackBufferW) / uiScale;
@@ -2545,7 +2550,7 @@ namespace UniversalKbmBridge.Core
                     {
                         _lastResetConfirmTicks = 0;
                         ResetButtonPositions(cfg);
-                        Main.NewText("Universal KB/M Bridge: Layout reset to v0.8.5 defaults.", new Color(110, 231, 183));
+                        Main.NewText("Universal KB/M Bridge: Layout reset to v0.8.6 defaults.", new Color(110, 231, 183));
                     }
                     else
                     {
