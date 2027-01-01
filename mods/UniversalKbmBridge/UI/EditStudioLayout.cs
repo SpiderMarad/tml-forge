@@ -178,13 +178,13 @@ namespace UniversalKbmBridge.UI
             return new NormRect(0.590f, 0.205f, 0.230f, 0.066f);
         }
 
-        // --- Live Sensitivity, Gyro & Style Mini-Panel (Quick Dock -> SENS) ---
+        // --- Live Sensitivity, Gyro, LMB Gestures & Style Mini-Panel (Quick Dock -> SENS) ---
         public static NormRect GetSensPanelRect(float dockX, float dockY)
         {
             const float w = 0.39f;
-            const float h = 0.485f;
+            const float h = 0.555f;
             float x = Math.Clamp(dockX - w * 0.5f, 0.05f, 0.95f - w);
-            float y = dockY > 0.50f ? Math.Max(0.03f, dockY - h - 0.095f) : Math.Min(0.47f, dockY + 0.115f);
+            float y = dockY > 0.50f ? Math.Max(0.03f, dockY - h - 0.095f) : Math.Min(0.41f, dockY + 0.115f);
             return new NormRect(x, y, w, h);
         }
 
@@ -211,18 +211,48 @@ namespace UniversalKbmBridge.UI
             float innerW = panel.W - 0.028f;
             const float gap = 0.008f;
             float w = (innerW - gap * 2f) / 3f;
-            return new NormRect(panel.X + 0.014f + col * (w + gap), panel.Y + 0.336f, w, 0.058f);
+            return new NormRect(panel.X + 0.014f + col * (w + gap), panel.Y + 0.336f, w, 0.056f);
+        }
+
+        public static NormRect GetSensLmbGestureRect(NormRect panel, int col)
+        {
+            // 2 toggles across row 5: AUTO-ATK (upward swipe) | SWP-ITEM (left/right swipe)
+            float innerW = panel.W - 0.028f;
+            const float gap = 0.008f;
+            float w = (innerW - gap) * 0.5f;
+            return new NormRect(panel.X + 0.014f + col * (w + gap), panel.Y + 0.404f, w, 0.058f);
         }
 
         public static NormRect GetSensStyleRect(NormRect panel)
         {
-            return new NormRect(panel.X + 0.014f, panel.Y + 0.408f, panel.W - 0.028f, 0.060f);
+            return new NormRect(panel.X + 0.014f, panel.Y + 0.476f, panel.W - 0.028f, 0.060f);
         }
 
-        // --- Fullscreen Map Close Button (top-left clear zone, zero overlap with TerraVoxel Surface/Compass/Tools) ---
+        // --- Fullscreen Map Helper Buttons (top-left clear zone: [X CLOSE] [-] [+]) ---
         public static NormRect GetMapCloseButtonRect()
         {
             return new NormRect(0.024f, 0.032f, 0.118f, 0.068f);
+        }
+
+        public static NormRect GetMapZoomOutRect()
+        {
+            return new NormRect(0.150f, 0.032f, 0.048f, 0.068f);
+        }
+
+        public static NormRect GetMapZoomInRect()
+        {
+            return new NormRect(0.204f, 0.032f, 0.048f, 0.068f);
+        }
+
+        // --- PC Inventory & Chest Helper Bar (bottom-center clear zone when Main.playerInventory is open) ---
+        public static NormRect GetInvHelperPillRect(int index, bool chestOpen)
+        {
+            int count = chestOpen ? 5 : 2;
+            float w = chestOpen ? 0.088f : 0.098f;
+            float gap = 0.010f;
+            float totalW = count * w + (count - 1) * gap;
+            float startX = 0.50f - totalW * 0.5f;
+            return new NormRect(startX + index * (w + gap), 0.902f, w, 0.066f);
         }
     }
 }
