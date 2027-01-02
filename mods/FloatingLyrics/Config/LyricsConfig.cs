@@ -52,8 +52,8 @@ public class LyricsConfig : ModConfig
     [DefaultValue(LyricsDisplayMode.ScreenOverlay)]
     public LyricsDisplayMode DisplayMode { get; set; } = LyricsDisplayMode.ScreenOverlay;
 
-    [DefaultValue(LyricsPlacement.TopCenter)]
-    public LyricsPlacement Placement { get; set; } = LyricsPlacement.TopCenter;
+    [DefaultValue(LyricsPlacement.Custom)]
+    public LyricsPlacement Placement { get; set; } = LyricsPlacement.Custom;
 
     [Range(0f, 100f)]
     [Slider]
@@ -63,7 +63,7 @@ public class LyricsConfig : ModConfig
     [Range(0f, 100f)]
     [Slider]
     [DefaultValue(16f)]
-    public float ScreenYPercent { get; set; } = 16f;
+    public float ScreenYPercent { get; set; } = 82f;
 
     [Range(240f, 1200f)]
     [Increment(20f)]
@@ -108,8 +108,8 @@ public class LyricsConfig : ModConfig
     [Range(0f, 1f)]
     [Increment(0.05f)]
     [Slider]
-    [DefaultValue(0.55f)]
-    public float BackdropOpacity { get; set; } = 0.55f;
+    [DefaultValue(0.72f)]
+    public float BackdropOpacity { get; set; } = 0.72f;
 
     [DefaultValue(typeof(Color), "255, 255, 255, 255")]
     public Color ActiveLineColor { get; set; } = Color.White;
