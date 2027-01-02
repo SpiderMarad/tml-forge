@@ -16,7 +16,7 @@ public sealed record TrackSnapshot(
 {
     public string TrackKey => $"{Artist.Trim().ToLowerInvariant()}|{Title.Trim().ToLowerInvariant()}|{(int)Math.Round(DurationSec)}";
 
-    public double GetInterpolatedPositionSec(DateTime utcNow, int syncOffsetMs)
+    public double GetInterpolatedPositionSec(DateTime utcNow, int totalOffsetMs)
     {
         double pos = PositionSec;
         if (IsPlaying)
@@ -25,7 +25,7 @@ public sealed record TrackSnapshot(
             pos += elapsed * (PlaybackRate > 0.05 ? PlaybackRate : 1.0);
         }
 
-        pos += syncOffsetMs / 1000.0;
+        pos += totalOffsetMs / 1000.0;
         if (DurationSec > 0.0 && pos > DurationSec)
             pos = DurationSec;
 
