@@ -1,0 +1,4 @@
+displayName = Floating Lyrics
+author = FloatingLyrics
+version = 1.0.0
+side = Client
