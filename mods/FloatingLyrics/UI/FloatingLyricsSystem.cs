@@ -263,7 +263,8 @@ public class FloatingLyricsSystem : ModSystem
         if (snap == null || snap.DurationSec <= 0.1)
             return 0f;
 
-        double pos = snap.EstimatedPositionSec(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        LyricsConfig config = ModContent.GetInstance<LyricsConfig>();
+        double pos = snap.GetInterpolatedPositionSec(DateTime.UtcNow, config.SyncOffsetMs);
         return Math.Clamp((float)(pos / snap.DurationSec), 0f, 1f);
     }
 
