@@ -1,6 +1,8 @@
+using System;
 using FloatingLyrics.Config;
 using FloatingLyrics.UI;
 using Microsoft.Xna.Framework;
+using Terraria;
 using Terraria.ModLoader;
 
 namespace FloatingLyrics.Commands;
@@ -55,6 +57,27 @@ public class LyricsCommand : ModCommand
             case "status":
                 caller.Reply(manager.GetStatusSummary(config), Color.LightCyan);
                 break;
+
+            case "drag":
+                FloatingLyricsSystem.DragEditMode = !FloatingLyricsSystem.DragEditMode;
+                Main.NewText($"[FloatingLyrics] Drag mode: {(FloatingLyricsSystem.DragEditMode ? "ON (drag card, run /lyrics drag to save)" : "OFF")}");
+                return;
+
+            case "pos":
+                if (args.Length >= 3 && float.TryParse(args[1], out float px) && float.TryParse(args[2], out float py))
+                {
+                    var c = ModContent.GetInstance<LyricsConfig>();
+                    c.Placement = LyricsPlacement.Custom;
+                    c.ScreenXPercent = Math.Clamp(px, 0f, 100f);
+                    c.ScreenYPercent = Math.Clamp(py, 0f, 100f);
+                    c.SaveChanges();
+                    Main.NewText($"[FloatingLyrics] Position set to ({c.ScreenXPercent:0.#}%, {c.ScreenYPercent:0.#}%).");
+                }
+                else
+                {
+                    Main.NewText("Usage: /lyrics pos <xPercent> <yPercent>");
+                }
+                return;
 
             case "offset":
                 if (args.Length < 2 || !int.TryParse(args[1], out int ms))
