@@ -30,6 +30,7 @@ public sealed class LyricsManager : IDisposable
     private readonly ParsedLyrics _demoLyrics = LrcParser.CreateDemoLyrics();
 
     public LyricsRenderState CurrentRenderState { get; private set; } = new(false, string.Empty, string.Empty, string.Empty, 0f);
+    public TrackSnapshot? LatestTrack => _poller.LatestTrack;
     public bool RuntimeHidden { get; set; }
 
     public void Start(Func<LyricsConfig> getConfig)
