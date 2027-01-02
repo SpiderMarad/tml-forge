@@ -1,10 +1,19 @@
+Keybinds: {
+	ToggleLyricsOverlay.DisplayName: Toggle Lyrics Overlay
+	ToggleQuickConfig.DisplayName: Toggle Quick Config Drawer
+	OffsetEarlier.DisplayName: Lyrics Earlier (+100ms)
+	OffsetLater.DisplayName: Lyrics Later (-100ms)
+}
+
 Configs: {
 	LyricsConfig: {
 		DisplayName: Floating Lyrics Settings
 
 		Headers: {
 			Display: Display & Placement
-			Appearance: Appearance & Colors
+			WorldParticles: Floating World Particles (ModDust)
+			Appearance: Themes, Effects & Colors
+			Language: Multi-Language & Translation
 			SyncAndBridge: Sync & Media Bridge
 		}
 
@@ -15,22 +24,27 @@ Configs: {
 
 		DisplayMode: {
 			Label: Display Mode
-			Tooltip: ScreenOverlay pins lyrics to your HUD; AbovePlayer floats them above your character.
+			Tooltip: Both shows the frosted HUD card + floating world particles; WorldParticles shows only floating in-world letters; ScreenOverlay shows only the HUD card.
+		}
+
+		Placement: {
+			Label: HUD Placement Preset
+			Tooltip: Quick anchor preset (TopCenter, BottomCenter, TopLeft, TopRight, Center, or Custom).
 		}
 
 		ScreenXPercent: {
-			Label: Screen X Position (%)
-			Tooltip: Horizontal screen anchor percentage (50% = centered).
+			Label: Custom X Position (%)
+			Tooltip: Horizontal screen anchor percentage used when Placement is set to Custom.
 		}
 
 		ScreenYPercent: {
-			Label: Screen Y Position (%)
-			Tooltip: Vertical screen anchor percentage (14% = top-center, clear of mobile touch controls).
+			Label: Custom Y Position (%)
+			Tooltip: Vertical screen anchor percentage used when Placement is set to Custom.
 		}
 
 		MaxBoxWidth: {
-			Label: Max Overlay Width (px)
-			Tooltip: Wraps long lyric lines inside a clean frosted pill instead of clipping off-screen.
+			Label: Max Card Width (px)
+			Tooltip: Maximum width before long lyric lines wrap cleanly inside the card.
 		}
 
 		TextScale: {
@@ -38,79 +52,154 @@ Configs: {
 			Tooltip: Font size multiplier for displayed lyrics.
 		}
 
-		ShowNextLine: {
-			Label: Show Upcoming Line
-			Tooltip: Displays the next lyric line dimmed underneath the current line.
+		LayoutStyle: {
+			Label: Line Layout Style
+			Tooltip: List shows previous + current + next; Focus shows current + next; Subtitle shows only the active line.
 		}
 
 		ShowTrackHeader: {
-			Label: Show Artist & Track Title
-			Tooltip: Displays the currently playing song header above the lyrics.
+			Label: Show Track Title & Artist
+			Tooltip: Displays the currently playing song header at the top of the card.
+		}
+
+		ShowEqualizer: {
+			Label: Animated Equalizer Bars
+			Tooltip: Displays live dancing audio equalizer bars beside the track title while playing.
+		}
+
+		ShowTimestamps: {
+			Label: Show Track Timestamps
+			Tooltip: Displays elapsed and total song duration in the card header.
+		}
+
+		ShowInstrumentalDots: {
+			Label: Instrumental Countdown Dots
+			Tooltip: Displays pulsing dots during musical breaks before singing starts.
 		}
 
 		HideWhenPaused: {
 			Label: Hide When Paused
-			Tooltip: Automatically hide the overlay when background music is paused.
+			Tooltip: Automatically hide the overlay while music playback is paused.
 		}
 
-		Placement: {
-			Label: HUD Placement
-			Tooltip: Quick anchor preset (TopCenter, BottomCenter, TopLeft, TopRight, or Custom).
+		ShowConfigPill: {
+			Label: Show On-Screen Config Pill
+			Tooltip: Displays the compact draggable Lyrics button on screen for instant tuning.
 		}
 
-		CardStyle: {
-			Label: Card Style
-			Tooltip: Visual style of the lyric card (FrostedGlass, Pill, Minimal, Bordered).
+		ConfigPillXPercent: {
+			Label: Config Pill X (%)
+			Tooltip: Horizontal screen position of the draggable Lyrics Config pill.
+		}
+
+		ConfigPillYPercent: {
+			Label: Config Pill Y (%)
+			Tooltip: Vertical screen position of the draggable Lyrics Config pill.
+		}
+
+		WorldStyle: {
+			Label: World Float Animation
+			Tooltip: Per-letter motion style for floating glyph particles (Wave, Rise, Bounce, Pop, RainbowWave, StaticGlow).
+		}
+
+		WorldExit: {
+			Label: World Exit Physics
+			Tooltip: How old lyric letters disappear when the next line begins (DriftUp, Explode, Fall, Shrink).
+		}
+
+		WorldFollowPlayer: {
+			Label: Follow Player Smoothly
+			Tooltip: When on, floating letters glide smoothly with your player. When off, each line stays pinned in the world where it spawned.
+		}
+
+		WorldHeightOffset: {
+			Label: Float Height Above Player (px)
+			Tooltip: Vertical distance above your character where floating lyric particles appear.
+		}
+
+		WorldLetterScale: {
+			Label: Particle Letter Scale
+			Tooltip: Size of each floating ModDust glyph particle.
+		}
+
+		WorldLetterSpacing: {
+			Label: Particle Letter Spacing
+			Tooltip: Horizontal kerning multiplier between floating letters.
+		}
+
+		WorldMaxLineChars: {
+			Label: Max Characters Per Row
+			Tooltip: Wraps long lyric lines cleanly into two stacked floating rows in world space.
+		}
+
+		WorldEmitLight: {
+			Label: Glowing Particle Light
+			Tooltip: Emits subtle theme-colored ambient light around floating lyric letters.
+		}
+
+		Theme: {
+			Label: Visual Theme Preset
+			Tooltip: One-click look: Glass, Midnight, Aurora (animated), Sunset, Sakura, Emerald, Neon, Minimal, or Custom.
 		}
 
 		ProgressStyle: {
 			Label: Progress Bar Style
-			Tooltip: Track progress indicator (None, Bar, Segmented).
+			Tooltip: Track progress indicator style (GlowBar, Line, Segmented, Wave, or None).
 		}
 
 		Animation: {
-			Label: Line Animation
-			Tooltip: Transition style when a new lyric line appears (Fade, SlideUp, Typewriter).
+			Label: Line Transition Animation
+			Tooltip: How new lyric lines enter (SlideUp, Pop, Fade, Typewriter, or KaraokeGlow).
 		}
 
 		AnimationDurationSec: {
 			Label: Animation Duration (s)
-			Tooltip: How long line transitions take.
-		}
-
-		AccentColor: {
-			Label: Accent Color
-			Tooltip: Border and progress bar accent color.
-		}
-
-		ShowBackdrop: {
-			Label: Show Dark Backdrop
-			Tooltip: Draws a subtle dark bar behind lyrics for readability during combat.
+			Tooltip: Transition duration in seconds for each new lyric line.
 		}
 
 		BackdropOpacity: {
-			Label: Backdrop Opacity
-			Tooltip: Transparency of the backdrop box (0 = invisible, 1 = solid black).
+			Label: Frosted Glass Opacity
+			Tooltip: Transparency of the rounded card backdrop (0 = transparent, 1 = solid).
 		}
 
 		ActiveLineColor: {
-			Label: Active Lyric Color
-			Tooltip: Color of the currently singing lyric line.
+			Label: Custom Active Line Color
+			Tooltip: Active lyric color when Theme is set to Custom.
 		}
 
 		NextLineColor: {
-			Label: Next Lyric Color
-			Tooltip: Color of the upcoming lyric line preview.
+			Label: Custom Secondary Line Color
+			Tooltip: Previous/upcoming lyric color when Theme is set to Custom.
 		}
 
 		TrackHeaderColor: {
-			Label: Track Header Color
-			Tooltip: Color of the song title header.
+			Label: Custom Track Header Color
+			Tooltip: Song title header color when Theme is set to Custom.
+		}
+
+		AccentColor: {
+			Label: Custom Accent Color
+			Tooltip: Accent border, equalizer, and progress bar color when Theme is set to Custom.
+		}
+
+		LanguageMode: {
+			Label: Multi-Language Display Mode
+			Tooltip: Auto shows native text if supported by Terraria's font or auto-romanizes; Romanized forces readable Latin; Translated shows translations; RomanizedAndTranslated shows both.
+		}
+
+		EnableOnlineRomanizeAndTranslate: {
+			Label: Smart Online Romanization & Translation
+			Tooltip: Enhances Japanese Kanji, Chinese, Hindi, Assamese, Korean, Arabic, and Russian lyrics with accurate romanization and optional translations (cached locally).
+		}
+
+		TranslationLanguage: {
+			Label: Translation Target Language
+			Tooltip: ISO language code for translations (e.g., en, es, fr, de, hi, pt, ja, ko).
 		}
 
 		SyncOffsetMs: {
-			Label: Sync Offset (ms)
-			Tooltip: Shift lyrics earlier (negative) or later (positive) in milliseconds.
+			Label: Global Sync Offset (ms)
+			Tooltip: Global lyric timing shift across all songs (positive = earlier, negative = later). Per-song offsets are saved separately.
 		}
 
 		BridgeUrl: {
@@ -119,24 +208,28 @@ Configs: {
 		}
 
 		PollIntervalMs: {
-			Label: Poll Interval (ms)
-			Tooltip: How often the mod checks the local bridge for track or seek updates.
+			Label: Bridge Poll Interval (ms)
+			Tooltip: How often the mod polls the local media bridge for track or seek updates.
 		}
 
 		EnableLocalLrcLookup: {
 			Label: Check Local .lrc Folder
-			Tooltip: Reads custom .lrc files from <SavePath>/FloatingLyrics/Local/ before searching online.
+			Tooltip: Checks <SavePath>/FloatingLyrics/Local/ for offline custom .lrc files first.
 		}
 
 		EnableLrclibLookup: {
-			Label: Fetch Synced Lyrics Online (LRCLIB)
+			Label: Fetch Synced Lyrics (LRCLIB)
 			Tooltip: Automatically searches lrclib.net for time-synced lyrics.
 		}
-	}
 
-	LyricsDisplayMode: {
-		Tooltip: ""
-		ScreenOverlay.Label: Screen Overlay (HUD)
-		AbovePlayer.Label: Above Player (World)
+		EnableNetEaseFallback: {
+			Label: NetEase Synced Lyrics Fallback
+			Tooltip: Falls back to NetEase Cloud Music for Asian, anime, and regional synced lyrics not found on LRCLIB.
+		}
+
+		AllowAutoPacedPlainLyrics: {
+			Label: Auto-Pace Unsynced Lyrics
+			Tooltip: When only plain unsynced lyrics exist for a song, distributes them smoothly across the song duration instead of hiding lyrics.
+		}
 	}
 }
