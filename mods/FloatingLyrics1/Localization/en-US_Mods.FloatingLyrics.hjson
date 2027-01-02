@@ -1,0 +1,194 @@
+Keybinds: {
+	ToggleLyricsOverlay.DisplayName: Toggle Lyrics Overlay
+	ToggleQuickConfig.DisplayName: Toggle Quick Config Drawer
+	OffsetEarlier.DisplayName: Lyrics Earlier (+100ms)
+	OffsetLater.DisplayName: Lyrics Later (-100ms)
+}
+
+Configs: {
+	LyricsConfig: {
+		DisplayName: Floating Lyrics Settings
+
+		Headers: {
+			Display: Display & Placement
+			Appearance: Themes, Effects & Colors
+			Language: Multi-Language & Translation
+			SyncAndBridge: Sync & Media Bridge
+		}
+
+		Enabled: {
+			Label: Enable Floating Lyrics
+			Tooltip: Master toggle for the floating lyrics overlay.
+		}
+
+		DisplayMode: {
+			Label: Display Mode
+			Tooltip: ScreenOverlay pins lyrics to your HUD; AbovePlayer floats them above your character in 2D Terraria.
+		}
+
+		Placement: {
+			Label: HUD Placement Preset
+			Tooltip: Quick anchor preset (TopCenter, BottomCenter, TopLeft, TopRight, Center, or Custom).
+		}
+
+		ScreenXPercent: {
+			Label: Custom X Position (%)
+			Tooltip: Horizontal screen anchor percentage used when Placement is set to Custom.
+		}
+
+		ScreenYPercent: {
+			Label: Custom Y Position (%)
+			Tooltip: Vertical screen anchor percentage used when Placement is set to Custom.
+		}
+
+		MaxBoxWidth: {
+			Label: Max Card Width (px)
+			Tooltip: Maximum width before long lyric lines wrap cleanly inside the card.
+		}
+
+		TextScale: {
+			Label: Text Scale
+			Tooltip: Font size multiplier for displayed lyrics.
+		}
+
+		LayoutStyle: {
+			Label: Line Layout Style
+			Tooltip: List shows previous + current + next; Focus shows current + next; Subtitle shows only the active line.
+		}
+
+		ShowTrackHeader: {
+			Label: Show Track Title & Artist
+			Tooltip: Displays the currently playing song header at the top of the card.
+		}
+
+		ShowEqualizer: {
+			Label: Animated Equalizer Bars
+			Tooltip: Displays live dancing audio equalizer bars beside the track title while playing.
+		}
+
+		ShowTimestamps: {
+			Label: Show Track Timestamps
+			Tooltip: Displays elapsed and total song duration in the card header.
+		}
+
+		ShowInstrumentalDots: {
+			Label: Instrumental Countdown Dots
+			Tooltip: Displays pulsing dots during musical breaks before singing starts.
+		}
+
+		HideWhenPaused: {
+			Label: Hide When Paused
+			Tooltip: Automatically hide the overlay while music playback is paused.
+		}
+
+		ShowConfigPill: {
+			Label: Show On-Screen Config Pill
+			Tooltip: Displays the compact draggable Lyrics button on screen for instant tuning.
+		}
+
+		ConfigPillXPercent: {
+			Label: Config Pill X (%)
+			Tooltip: Horizontal screen position of the draggable Lyrics Config pill.
+		}
+
+		ConfigPillYPercent: {
+			Label: Config Pill Y (%)
+			Tooltip: Vertical screen position of the draggable Lyrics Config pill.
+		}
+
+		Theme: {
+			Label: Visual Theme Preset
+			Tooltip: One-click look: Glass, Midnight, Aurora (animated), Sunset, Sakura, Emerald, Neon, Minimal, or Custom.
+		}
+
+		ProgressStyle: {
+			Label: Progress Bar Style
+			Tooltip: Track progress indicator style (GlowBar, Line, Segmented, Wave, or None).
+		}
+
+		Animation: {
+			Label: Line Transition Animation
+			Tooltip: How new lyric lines enter (SlideUp, Pop, Fade, Typewriter, or KaraokeGlow).
+		}
+
+		AnimationDurationSec: {
+			Label: Animation Duration (s)
+			Tooltip: Transition duration in seconds for each new lyric line.
+		}
+
+		BackdropOpacity: {
+			Label: Frosted Glass Opacity
+			Tooltip: Transparency of the rounded card backdrop (0 = transparent, 1 = solid).
+		}
+
+		ActiveLineColor: {
+			Label: Custom Active Line Color
+			Tooltip: Active lyric color when Theme is set to Custom.
+		}
+
+		NextLineColor: {
+			Label: Custom Secondary Line Color
+			Tooltip: Previous/upcoming lyric color when Theme is set to Custom.
+		}
+
+		TrackHeaderColor: {
+			Label: Custom Track Header Color
+			Tooltip: Song title header color when Theme is set to Custom.
+		}
+
+		AccentColor: {
+			Label: Custom Accent Color
+			Tooltip: Accent border, equalizer, and progress bar color when Theme is set to Custom.
+		}
+
+		LanguageMode: {
+			Label: Multi-Language Display Mode
+			Tooltip: Auto shows native text if supported by Terraria's font or auto-romanizes; Romanized forces readable Latin; Translated shows translations; RomanizedAndTranslated shows both.
+		}
+
+		EnableOnlineRomanizeAndTranslate: {
+			Label: Smart Online Romanization & Translation
+			Tooltip: Enhances Japanese Kanji, Chinese, Hindi, Assamese, Korean, Arabic, and Russian lyrics with accurate romanization and optional translations (cached locally).
+		}
+
+		TranslationLanguage: {
+			Label: Translation Target Language
+			Tooltip: ISO language code for translations (e.g., en, es, fr, de, hi, pt, ja, ko).
+		}
+
+		SyncOffsetMs: {
+			Label: Global Sync Offset (ms)
+			Tooltip: Global lyric timing shift across all songs (positive = earlier, negative = later). Per-song offsets are saved separately.
+		}
+
+		BridgeUrl: {
+			Label: Local Media Bridge URL
+			Tooltip: HTTP endpoint served by the PC or Android background media bridge.
+		}
+
+		PollIntervalMs: {
+			Label: Bridge Poll Interval (ms)
+			Tooltip: How often the mod polls the local media bridge for track or seek updates.
+		}
+
+		EnableLocalLrcLookup: {
+			Label: Check Local .lrc Folder
+			Tooltip: Checks <SavePath>/FloatingLyrics/Local/ for offline custom .lrc files first.
+		}
+
+		EnableLrclibLookup: {
+			Label: Fetch Synced Lyrics (LRCLIB)
+			Tooltip: Automatically searches lrclib.net for time-synced lyrics.
+		}
+
+		EnableNetEaseFallback: {
+			Label: NetEase Synced Lyrics Fallback
+			Tooltip: Falls back to NetEase Cloud Music for Asian, anime, and regional synced lyrics not found on LRCLIB.
+		}
+
+		AllowAutoPacedPlainLyrics: {
+			Label: Auto-Pace Unsynced Lyrics
+			Tooltip: When only plain unsynced lyrics exist for a song, distributes them smoothly across the song duration instead of hiding lyrics.
+		}
+	}
+}
