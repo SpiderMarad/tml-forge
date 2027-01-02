@@ -18,7 +18,7 @@ public sealed class MediaPoller : IDisposable
     private volatile string _lastStatusMessage = "Waiting for media bridge...";
 
     private Func<string> _getUrl = () => "http:\u002F\u002F127.0.0.1:41234/now-playing";
-    private Func<int> _getIntervalMs = () => 500;
+    private Func<int> _getIntervalMs = () => 250;
 
     public TrackSnapshot? LatestTrack => _latestTrack;
     public bool BridgeConnected => _bridgeConnected;
@@ -43,14 +43,7 @@ public sealed class MediaPoller : IDisposable
 
     public void Stop()
     {
-        try
-        {
-            _cts?.Cancel();
-        }
-        catch
-        {
-            // Ignore
-        }
+        try { _cts?.Cancel(); } catch { }
         _cts?.Dispose();
         _cts = null;
         _loopTask = null;
@@ -60,22 +53,14 @@ public sealed class MediaPoller : IDisposable
     {
         while (!ct.IsCancellationRequested)
         {
-            int delayMs = Math.Clamp(_getIntervalMs(), 250, 3000);
+            int delayMs = Math.Clamp(_getIntervalMs(), 150, 2000);
             string url = _getUrl();
 
             if (!string.IsNullOrWhiteSpace(url))
-            {
                 await PollOnceAsync(url, ct);
-            }
 
-            try
-            {
-                await Task.Delay(delayMs, ct);
-            }
-            catch (TaskCanceledException)
-            {
-                break;
-            }
+            try { await Task.Delay(delayMs, ct); }
+            catch (TaskCanceledException) { break; }
         }
     }
 
@@ -113,32 +98,33 @@ public sealed class MediaPoller : IDisposable
             bool isPlaying = GetBool(root, "isPlaying", false);
             double rate = GetDouble(root, "playbackRate", 1.0);
 
-            DateTime updatedUtc = DateTime.UtcNow;
+            DateTime nowUtc = DateTime.UtcNow;
+            DateTime updatedUtc = nowUtc;
             long tsMs = GetLong(root, "positionUpdatedUnixMs", 0L);
             if (tsMs > 1_000_000_000_000L)
             {
                 DateTime parsedUtc = DateTimeOffset.FromUnixTimeMilliseconds(tsMs).UtcDateTime;
-                if (Math.Abs((DateTime.UtcNow - parsedUtc).TotalSeconds) < 5.0)
+                if (Math.Abs((nowUtc - parsedUtc).TotalSeconds) < 3.0)
                     updatedUtc = parsedUtc;
             }
 
-            _latestTrack = new TrackSnapshot(
-                title,
-                artist,
-                album,
-                sourceApp,
-                durationSec,
-                positionSec,
-                updatedUtc,
-                isPlaying,
-                rate
-            );
+            // Smooth tiny bridge jitter (<180ms) on the same playing track so lines don't stutter
+            TrackSnapshot? prev = _latestTrack;
+            var candidate = new TrackSnapshot(title, artist, album, sourceApp, durationSec, positionSec, updatedUtc, isPlaying, rate);
+            if (prev != null && prev.TrackKey == candidate.TrackKey && prev.IsPlaying && isPlaying)
+            {
+                double predictedPos = prev.GetInterpolatedPositionSec(nowUtc, 0);
+                double reportedPos = candidate.GetInterpolatedPositionSec(nowUtc, 0);
+                if (Math.Abs(reportedPos - predictedPos) < 0.18)
+                {
+                    candidate = prev with { DurationSec = durationSec, PlaybackRate = rate, SourceApp = sourceApp };
+                }
+            }
+
+            _latestTrack = candidate;
             _lastStatusMessage = $"Connected ({(string.IsNullOrWhiteSpace(sourceApp) ? "Media Bridge" : sourceApp)})";
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            // Normal shutdown
-        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch
         {
             _bridgeConnected = false;
