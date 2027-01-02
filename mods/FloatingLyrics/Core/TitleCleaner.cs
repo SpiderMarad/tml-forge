@@ -7,7 +7,12 @@ namespace FloatingLyrics.Core;
 public static class TitleCleaner
 {
     private static readonly Regex NoiseTagRegex = new(
-        @"\s*[\(\[](official\s*(music\s*)?(video|audio|lyric\s*video|visualizer)|lyrics?|hd|4k|hq|remastered(\s*\d{4})?|audio|mv|music\s*video|explicit|clean)[\)\]]",
+        @"\s*[\(\[](official\s*(music\s*)?(video|audio|lyric\s*video|visualizer)|lyrics?|hd|4k|hq|remastered(\s*\d{4})?|audio|mv|music\s*video|explicit|clean|slowed(\s*\+\s*reverb)?|sped\s*up|from\s+""[^""]+""|from\s+'[^']+')[\)\]]",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled
+    );
+
+    private static readonly Regex FeatRegex = new(
+        @"\s*[\(\[](feat\.?|ft\.?|featuring)\s+[^\)\]]+[\)\]]",
         RegexOptions.IgnoreCase | RegexOptions.Compiled
     );
 
@@ -26,7 +31,6 @@ public static class TitleCleaner
         title = AudioExtensionRegex.Replace(title, string.Empty).Trim();
         title = NoiseTagRegex.Replace(title, string.Empty).Trim();
 
-        // Handle "Artist - Title" when browser/local player puts everything in Title
         if (string.IsNullOrWhiteSpace(artist))
         {
             int splitIdx = title.IndexOf(" - ", StringComparison.Ordinal);
@@ -37,7 +41,6 @@ public static class TitleCleaner
             }
         }
 
-        // Remove common YouTube auto-generated " - Topic" suffix on artist
         if (artist.EndsWith(" - Topic", StringComparison.OrdinalIgnoreCase))
             artist = artist[..^" - Topic".Length].Trim();
 
@@ -45,6 +48,39 @@ public static class TitleCleaner
         title = MultiSpaceRegex.Replace(title, " ").Trim();
 
         return (artist, title);
+    }
+
+    public static string ExtractPrimaryArtist(string artist)
+    {
+        if (string.IsNullOrWhiteSpace(artist))
+            return string.Empty;
+
+        string[] separators = { ",", "&", " feat.", " ft.", " featuring ", " x ", " X ", ";", "/" };
+        string result = artist;
+        foreach (string sep in separators)
+        {
+            int idx = result.IndexOf(sep, StringComparison.OrdinalIgnoreCase);
+            if (idx > 0)
+                result = result[..idx];
+        }
+
+        return result.Trim();
+    }
+
+    public static string StripFeaturesAndParens(string title)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+            return string.Empty;
+
+        string s = FeatRegex.Replace(title, string.Empty);
+        int paren = s.IndexOf('(');
+        if (paren > 2)
+            s = s[..paren];
+        int bracket = s.IndexOf('[');
+        if (bracket > 2)
+            s = s[..bracket];
+
+        return MultiSpaceRegex.Replace(s, " ").Trim();
     }
 
     public static string SanitizeFileName(string name)
