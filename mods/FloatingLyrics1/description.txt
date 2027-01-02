@@ -1,0 +1,24 @@
+Displays gorgeous, time-synced floating lyrics for whatever music is playing in the background across PC (Windows, Linux, macOS) and Mobile (tML-Pocket-Launcher).
+
+Features:
+- 8+ built-in frosted-glass & glowing visual themes (Glass, Midnight, Aurora, Sunset, Sakura, Emerald, Neon, Minimal, Custom)
+- Multi-language lyrics support: automatic romanization for Hindi, Assamese, Bengali, Punjabi, Tamil, Telugu, Japanese (Kana & Kanji), Korean, Chinese, Russian, Arabic, and optional live translation subtitles
+- Multi-source synced lyrics lookup: Local .lrc files, LRCLIB, NetEase Cloud Music fallback, and auto-paced fallback for unsynced tracks
+- Interactive on-screen frosted Quick Config Pill (draggable) with Look, Layout, and Sync & Lang tabs
+- True drag-to-reposition HUD + 4-way mobile nudge arrows + per-song saved sync offsets
+- Animated equalizer bars, smooth rounded progress bars, line transitions, and instrumental countdowns
+
+Chat Commands:
+/lyrics test                - Preview synced lyrics immediately
+/lyrics stop                - Stop test mode
+/lyrics toggle              - Show or hide lyrics overlay
+/lyrics ui                  - Show or hide the on-screen Config Pill
+/lyrics config              - Open or close the Quick Config drawer
+/lyrics drag                - Toggle drag-to-reposition mode
+/lyrics pos <x%> <y%>       - Set exact screen position
+/lyrics offset <ms>         - Save per-song timing offset
+/lyrics globaloffset <ms>   - Save global timing offset
+/lyrics theme <name>        - Switch visual theme preset
+/lyrics lang <mode>         - Auto / Romanized / Translated / Both
+/lyrics reload              - Re-fetch lyrics for the current track
+/lyrics status              - Show bridge, track, and lyrics status
