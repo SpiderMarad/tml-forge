@@ -6,6 +6,7 @@ using FloatingLyrics.Config;
 using FloatingLyrics.Core;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
 using ReLogic.Graphics;
 using Terraria;
 using Terraria.GameContent;
@@ -17,9 +18,13 @@ namespace FloatingLyrics.UI;
 public class FloatingLyricsSystem : ModSystem
 {
     internal static LyricsManager? Manager { get; private set; }
+    internal static bool DragEditMode { get; set; }
+
     private static string _lastLine = string.Empty;
     private static double _lineChangedAtSec;
     private static float _lastProgressRatio;
+    private static bool _dragging;
+    private static Vector2 _dragOffset;
 
     public override void OnModLoad()
     {
@@ -34,6 +39,8 @@ public class FloatingLyricsSystem : ModSystem
     {
         Manager?.Dispose();
         Manager = null;
+        DragEditMode = false;
+        _dragging = false;
     }
 
     public override void UpdateUI(GameTime gameTime)
@@ -70,14 +77,25 @@ public class FloatingLyricsSystem : ModSystem
             return;
 
         LyricsConfig config = ModContent.GetInstance<LyricsConfig>();
+        LyricsConfigPanel.DrawAndHandle(Main.spriteBatch, config);
         LyricsRenderState state = Manager.CurrentRenderState;
-        if (!state.Visible)
+        if (!state.Visible && !DragEditMode)
             return;
 
+        string headerRaw = DragEditMode && string.IsNullOrWhiteSpace(state.HeaderText)
+            ? "LyricsPlus HUD • Drag to reposition"
+            : state.HeaderText;
+        string currentRaw = DragEditMode && string.IsNullOrWhiteSpace(state.CurrentLine)
+            ? "Drag this card anywhere on screen"
+            : state.CurrentLine;
+        string nextRaw = DragEditMode && string.IsNullOrWhiteSpace(state.NextLine)
+            ? "Run /lyrics drag again to lock"
+            : state.NextLine;
+
         double nowSec = Main.GlobalTimeWrappedHourly;
-        if (!string.Equals(state.CurrentLine, _lastLine, StringComparison.Ordinal))
+        if (!string.Equals(currentRaw, _lastLine, StringComparison.Ordinal))
         {
-            _lastLine = state.CurrentLine;
+            _lastLine = currentRaw;
             _lineChangedAtSec = nowSec;
         }
 
@@ -92,29 +110,29 @@ public class FloatingLyricsSystem : ModSystem
         DynamicSpriteFont font = FontAssets.MouseText.Value;
 
         float mainScale = Math.Clamp(config.TextScale, 0.5f, 2.5f);
-        float headerScale = mainScale * 0.72f;
-        float nextScale = mainScale * 0.85f;
+        float headerScale = mainScale * 0.70f;
+        float nextScale = mainScale * 0.82f;
 
-        float maxBoxWidth = Math.Clamp(config.MaxBoxWidth, 240f, Math.Max(320f, Main.screenWidth * 0.85f));
-        float maxTextWidth = Math.Max(180f, maxBoxWidth - 36f);
+        float maxBoxWidth = Math.Clamp(config.MaxBoxWidth, 240f, Math.Max(320f, Main.screenWidth * 0.82f));
+        float maxTextWidth = Math.Max(180f, maxBoxWidth - 44f);
 
-        string displayCurrentLine = state.CurrentLine;
-        if (config.Animation == LyricsAnim.Typewriter && !string.IsNullOrEmpty(displayCurrentLine))
+        string displayCurrentLine = currentRaw;
+        if (!DragEditMode && config.Animation == LyricsAnim.Typewriter && !string.IsNullOrEmpty(displayCurrentLine))
         {
             int visibleChars = Math.Clamp((int)(displayCurrentLine.Length * easedT), 1, displayCurrentLine.Length);
             displayCurrentLine = displayCurrentLine[..visibleChars];
         }
 
-        string headerText = WrapText(font, state.HeaderText, headerScale, maxTextWidth);
+        string headerText = config.ShowTrackHeader || DragEditMode ? WrapText(font, headerRaw, headerScale, maxTextWidth) : string.Empty;
         string currentText = WrapText(font, displayCurrentLine, mainScale, maxTextWidth);
-        string nextText = WrapText(font, state.NextLine, nextScale, maxTextWidth);
+        string nextText = config.ShowNextLine || DragEditMode ? WrapText(font, nextRaw, nextScale, maxTextWidth) : string.Empty;
 
         Vector2 headerSize = string.IsNullOrWhiteSpace(headerText) ? Vector2.Zero : font.MeasureString(headerText) * headerScale;
         Vector2 currentSize = string.IsNullOrWhiteSpace(currentText) ? Vector2.Zero : font.MeasureString(currentText) * mainScale;
         Vector2 nextSize = string.IsNullOrWhiteSpace(nextText) ? Vector2.Zero : font.MeasureString(nextText) * nextScale;
 
         float spacing = 5f * mainScale;
-        float progressHeight = config.ProgressStyle == ProgressStyle.None ? 0f : 6f;
+        float progressHeight = config.ProgressStyle == ProgressStyle.None ? 0f : 5f;
 
         float totalHeight = 0f;
         if (headerSize.Y > 0f) totalHeight += headerSize.Y + spacing;
@@ -126,9 +144,9 @@ public class FloatingLyricsSystem : ModSystem
         if (maxWidth <= 0f || totalHeight <= 0f)
             return;
 
-        const float padX = 18f;
-        const float padY = 10f;
-        float boxW = Math.Min(maxBoxWidth, maxWidth + (padX * 2f));
+        const float padX = 20f;
+        const float padY = 12f;
+        float boxW = Math.Clamp(Math.Max(maxWidth + (padX * 2f), 260f), 220f, maxBoxWidth);
         float boxH = totalHeight + (padY * 2f);
 
         Vector2 anchor = GetAnchorPosition(config, boxW, boxH);
@@ -137,21 +155,35 @@ public class FloatingLyricsSystem : ModSystem
 
         var rect = new Rectangle((int)(centerX - (boxW * 0.5f)), (int)topY, (int)boxW, (int)boxH);
 
-        if (config.ShowBackdrop && config.BackdropOpacity > 0.01f && config.CardStyle != CardStyle.Minimal)
+        if (DragEditMode)
         {
-            DrawCard(sb, rect, config);
+            HandleDrag(config, rect);
+            centerX = Math.Clamp(config.ScreenXPercent / 100f * Main.screenWidth, (boxW * 0.5f) + 12f, Math.Max((boxW * 0.5f) + 12f, Main.screenWidth - (boxW * 0.5f) - 12f));
+            topY = Math.Clamp((config.ScreenYPercent / 100f * Main.screenHeight) - (boxH * 0.5f), 12f, Math.Max(12f, Main.screenHeight - boxH - 12f));
+            rect = new Rectangle((int)(centerX - (boxW * 0.5f)), (int)topY, (int)boxW, (int)boxH);
+        }
+
+        if (DragEditMode || (config.ShowBackdrop && config.BackdropOpacity > 0.01f && config.CardStyle != CardStyle.Minimal))
+        {
+            DrawCard(sb, rect, config, DragEditMode);
         }
 
         float cursorY = topY + padY;
 
         if (headerSize.Y > 0f)
         {
-            Vector2 pos = new(centerX - (headerSize.X * 0.5f), cursorY);
+            // LyricsPlus-style compact pill badge + track title
+            Texture2D pixel = TextureAssets.MagicPixel.Value;
+            int badgeW = 10;
+            int badgeH = Math.Max(8, (int)headerSize.Y - 2);
+            sb.Draw(pixel, new Rectangle(rect.X + 14, (int)cursorY + 2, badgeW, badgeH), config.AccentColor);
+
+            Vector2 pos = new(rect.X + 30f, cursorY);
             Utils.DrawBorderStringFourWay(
                 sb, font, headerText,
                 pos.X, pos.Y,
                 config.TrackHeaderColor * 0.95f,
-                Color.Black * 0.9f,
+                Color.Black * 0.92f,
                 Vector2.Zero,
                 headerScale
             );
@@ -160,9 +192,9 @@ public class FloatingLyricsSystem : ModSystem
 
         if (currentSize.Y > 0f)
         {
-            float baseAlpha = Math.Clamp(state.FadeAlpha, 0.25f, 1f);
-            float animAlpha = config.Animation == LyricsAnim.Fade ? MathHelper.Lerp(0.35f, 1f, easedT) : 1f;
-            float slideOffsetY = config.Animation == LyricsAnim.SlideUp ? (1f - easedT) * 10f * mainScale : 0f;
+            float baseAlpha = Math.Clamp(state.FadeAlpha, 0.35f, 1f);
+            float animAlpha = config.Animation == LyricsAnim.Fade ? MathHelper.Lerp(0.45f, 1f, easedT) : 1f;
+            float slideOffsetY = config.Animation == LyricsAnim.SlideUp ? (1f - easedT) * 8f * mainScale : 0f;
 
             Vector2 pos = new(centerX - (currentSize.X * 0.5f), cursorY + slideOffsetY);
             Utils.DrawBorderStringFourWay(
@@ -182,8 +214,8 @@ public class FloatingLyricsSystem : ModSystem
             Utils.DrawBorderStringFourWay(
                 sb, font, nextText,
                 pos.X, pos.Y,
-                config.NextLineColor * 0.62f,
-                Color.Black * 0.62f,
+                config.NextLineColor * 0.58f,
+                Color.Black * 0.58f,
                 Vector2.Zero,
                 nextScale
             );
@@ -196,28 +228,57 @@ public class FloatingLyricsSystem : ModSystem
         }
     }
 
-    private static void DrawCard(SpriteBatch sb, Rectangle rect, LyricsConfig config)
+    private static void HandleDrag(LyricsConfig config, Rectangle rect)
+    {
+        MouseState ms = Mouse.GetState();
+        Point mouse = new(Main.mouseX, Main.mouseY);
+        bool pressed = ms.LeftButton == ButtonState.Pressed || Main.mouseLeft;
+
+        if (pressed && !_dragging && rect.Contains(mouse))
+        {
+            _dragging = true;
+            _dragOffset = new Vector2(mouse.X - rect.Center.X, mouse.Y - rect.Center.Y);
+            config.Placement = LyricsPlacement.Custom;
+        }
+        else if (pressed && _dragging)
+        {
+            float newCenterX = mouse.X - _dragOffset.X;
+            float newCenterY = mouse.Y - _dragOffset.Y;
+            config.ScreenXPercent = Math.Clamp((newCenterX / Math.Max(1f, Main.screenWidth)) * 100f, 0f, 100f);
+            config.ScreenYPercent = Math.Clamp((newCenterY / Math.Max(1f, Main.screenHeight)) * 100f, 0f, 100f);
+        }
+        else if (!pressed && _dragging)
+        {
+            _dragging = false;
+            config.SaveChanges();
+        }
+    }
+
+    private static void DrawCard(SpriteBatch sb, Rectangle rect, LyricsConfig config, bool editHighlight)
     {
         Texture2D pixel = TextureAssets.MagicPixel.Value;
-        float op = Math.Clamp(config.BackdropOpacity, 0f, 1f);
+        float op = editHighlight ? Math.Max(0.78f, config.BackdropOpacity) : Math.Clamp(config.BackdropOpacity, 0f, 1f);
 
         Color fill = config.CardStyle switch
         {
-            CardStyle.Pill => new Color(18, 24, 38) * (op * 0.92f),
-            CardStyle.Bordered => new Color(10, 14, 24) * (op * 0.85f),
-            _ => new Color(12, 17, 28) * op
+            CardStyle.Pill => new Color(16, 22, 36) * (op * 0.94f),
+            CardStyle.Bordered => new Color(8, 12, 22) * (op * 0.88f),
+            _ => new Color(10, 15, 26) * op
         };
 
         sb.Draw(pixel, rect, fill);
 
-        Color border = config.CardStyle switch
+        // Left accent bar (LyricsPlus card aesthetic)
+        sb.Draw(pixel, new Rectangle(rect.X, rect.Y, 4, rect.Height), config.AccentColor * 0.92f);
+
+        Color border = editHighlight ? Color.Gold : config.CardStyle switch
         {
             CardStyle.Bordered => config.AccentColor * Math.Min(1f, op * 1.1f),
             CardStyle.Pill => config.AccentColor * (op * 0.35f),
             _ => config.AccentColor * (op * 0.45f)
         };
 
-        int thickness = config.CardStyle == CardStyle.Bordered ? 2 : 1;
+        int thickness = editHighlight || config.CardStyle == CardStyle.Bordered ? 2 : 1;
         sb.Draw(pixel, new Rectangle(rect.X, rect.Y, rect.Width, thickness), border);
         sb.Draw(pixel, new Rectangle(rect.X, rect.Bottom - thickness, rect.Width, thickness), border);
         sb.Draw(pixel, new Rectangle(rect.X, rect.Y, thickness, rect.Height), border);
@@ -227,8 +288,8 @@ public class FloatingLyricsSystem : ModSystem
     private static void DrawProgress(SpriteBatch sb, Rectangle cardRect, float y, float height, LyricsConfig config, float ratio)
     {
         Texture2D pixel = TextureAssets.MagicPixel.Value;
-        int trackX = cardRect.X + 18;
-        int trackW = Math.Max(40, cardRect.Width - 36);
+        int trackX = cardRect.X + 16;
+        int trackW = Math.Max(40, cardRect.Width - 32);
         int trackY = (int)y;
         int trackH = (int)height;
 
@@ -237,8 +298,8 @@ public class FloatingLyricsSystem : ModSystem
         float clamped = Math.Clamp(ratio, 0f, 1f);
         if (config.ProgressStyle == ProgressStyle.Segmented)
         {
-            int segments = 16;
-            int gap = 3;
+            int segments = 20;
+            int gap = 2;
             int segW = Math.Max(2, (trackW - (gap * (segments - 1))) / segments);
             int lit = (int)MathF.Round(clamped * segments);
             for (int i = 0; i < segments; i++)
